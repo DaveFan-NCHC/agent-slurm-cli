@@ -50,11 +50,11 @@ slurm-agent --version
 For production, publish and install a pinned version during image/host bootstrap:
 
 ```bash
-npm install -g @nchc/slurm-agent@0.11.0
+npm install -g @ckghost-8569/slurm-agent@0.11.1
 command -v slurm-agent
 ```
 
-Do not give an agent runtime permission to run `npm`, `npx`, `node`, `ssh`, or a shell. The package may be used with `npx @nchc/slurm-agent ...` for development, but production should use the fixed installed executable.
+Do not give an agent runtime permission to run `npm`, `npx`, `node`, `ssh`, or a shell. The package may be used with `npx @ckghost-8569/slurm-agent ...` for development, but production should use the fixed installed executable.
 
 ## Configuration
 
