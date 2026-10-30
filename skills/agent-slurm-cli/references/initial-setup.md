@@ -7,6 +7,7 @@ Use this workflow when the user is configuring Slurm Agent for the first time or
 Collect these non-secret values from the user or operator:
 
 - SSH login hostname, port, and account name.
+- The operator-approved pinned `slurm-agent` version, when version compliance must be verified rather than merely reported.
 - Authentication method: private key, SSH password, or PAM keyboard-interactive password. For a private key, ask only for its absolute local path. For password authentication, ask the user to place the password in the trusted runtime or secret manager; never ask them to paste it into the conversation.
 - Host verification method: an absolute local `known_hosts` path or an operator-verified `SHA256:...` host-key fingerprint. Never invent or accept an unverified fingerprint merely to make connection setup pass.
 - A remote workspace absolute path shared at the same path by the login node and every eligible compute node.
@@ -66,14 +67,19 @@ Before continuing, confirm that local paths are absolute, required directories e
 
 ## 3. Discover resources and prepare policy
 
-Once the pre-policy environment is loaded, inspect the installed binary and SSH-visible inventory:
+Once the pre-policy environment is loaded, inspect the installed binary and the core SSH-visible inventory:
 
 ```bash
 slurm-agent --version
 slurm-agent discover cluster
 slurm-agent discover associations
-slurm-agent discover modules
 slurm-agent discover runtimes
+```
+
+Run module discovery only when the user intends to allow environment modules and the configured `modulecmd` executable is available:
+
+```bash
+slurm-agent discover modules
 ```
 
 Discovery does not load `SLURM_POLICY_PATH`, so the policy file may still be absent. It does require complete SSH authentication, host verification, remote workspace, and configured runtime executable paths. Preserve warnings from unavailable accounting or reservation data.
@@ -104,19 +110,23 @@ The user or HPC operator must install and prepare runtime environments before th
 
 There is no single `validate-config` command. Check readiness in layers and stop at the first failed prerequisite:
 
-1. Run `slurm-agent --version` to confirm the pinned executable is installed.
+1. Run `slurm-agent --version` and report the installed version. Mark version compliance as directly validated only when it exactly matches an operator-approved expected version; otherwise mark the pin as unverified rather than claiming it is correct.
 2. Run `slurm-agent discover runtimes` to validate environment loading, SSH authentication, host verification, connectivity, and configured runtime executable visibility.
-3. Run the remaining discovery commands needed for policy planning and resolve unexpected warnings or missing inventory.
+3. Run the remaining discovery commands needed for policy planning and resolve unexpected warnings or missing inventory. Run `discover modules` only when modules are intended and `modulecmd` is available.
 4. After the reviewed policy exists, run `slurm-agent policy` to load the policy and inspect its validated effective limits, defaults, allowlists, and aliases.
 5. Run `slurm-agent cluster-info` to confirm policy-allowed partitions are visible. If modules are configured, run `slurm-agent modules` to inspect the approved aliases.
-6. Confirm locally that job and artifact directories are ready, and obtain operator confirmation that the remote workspace, images, virtualenvs, executables, and modulefiles are visible from eligible compute nodes.
+6. If a distinct SFTP endpoint is configured and the user authorizes the connection check, run `slurm-agent session open` and require `transfer_connection: ready`; this opens both command and transfer connections. If the session was newly created only for this check, close it afterward. Do not close a reused session unless the user requests closure.
+7. Confirm locally that job and artifact directories are ready. Record operator confirmation separately for login-node existence and writability of the remote workspace, policy-mapped images, and virtualenvs, and for their visibility from eligible compute nodes. Discovery does not validate those paths; an authorized submission validates relevant login-node paths and is the only CLI workflow that can exercise them on a compute node.
 
 Do not submit a test job unless the user explicitly requests that state-changing check and supplies an approved workload. A successful login-node check cannot establish compute-node runtime visibility.
 
-Finish with a readiness report using three states:
+Finish with a per-prerequisite readiness report using four evidence states:
 
-- `ready`: directly validated by a successful bounded CLI check;
+- `validated`: directly checked by a successful bounded CLI operation;
+- `operator-confirmed`: attested by the user or HPC operator but not directly established by the CLI;
 - `blocked`: a named setting, file, connection, policy field, or runtime prerequisite is missing or invalid;
-- `unverified`: the CLI cannot establish it without operator confirmation or an authorized compute job.
+- `unverified`: neither a direct check nor operator confirmation is available.
+
+Report the overall setup as ready only when every required prerequisite is `validated` or `operator-confirmed` and none is `blocked` or `unverified`. Preserve the evidence label so operator-confirmed paths are never presented as CLI-validated.
 
 List concrete missing setting names and next actions without printing credentials, trusted environment values, or secret-bearing file contents.

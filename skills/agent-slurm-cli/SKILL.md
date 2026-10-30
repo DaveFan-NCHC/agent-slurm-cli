@@ -19,14 +19,14 @@ Do not load every reference by default. Do not guess details from a reference th
 
 ## Safety boundaries
 
-- Invoke only `session`, `discover`, `submit`, `policy`, `modules`, `cluster-info`, `nodes`, `list`, `history`, `fairshare`, `status`, `diagnose`, `usage`, `wait`, `logs`, `cancel`, `hold`, `release`, `requeue`, `update`, `signal`, `artifacts`, or `artifact`.
+- Invoke only `slurm-agent --version` or the `session`, `discover`, `submit`, `policy`, `modules`, `cluster-info`, `nodes`, `list`, `history`, `fairshare`, `status`, `diagnose`, `usage`, `wait`, `logs`, `cancel`, `hold`, `release`, `requeue`, `update`, `signal`, `artifacts`, or `artifact` subcommands.
 - Never invoke or propose `ssh`, `exec`, `shell`, `run`, `scp`, `sftp`, arbitrary remote commands, or arbitrary remote/local paths.
 - Treat stdout as the machine-readable JSON response. Audit records may appear on stderr and must not be mixed into JSON parsing.
 - Do not expose SSH keys, credentials, or trusted `SLURM_*` environment values.
 - Use the installed, pinned executable in production. Do not use `npm`, `npx`, or `node` at agent runtime.
 - Do not bypass a policy denial by changing partitions, resources, paths, or command forms unless the user supplies an authorized alternative.
 - Do not automatically retry an ambiguous state-changing command; the remote operation may already have started.
-- Run job-control mutations only when the user requests the operation for an explicit owned job or array task ID. Never broaden the target to a user, partition, or unrelated job collection.
+- Run job-control mutations only when the user requests the operation for an explicit owned job or array task ID. A parent array ID targets the whole array; use it only when the user explicitly requests the whole-array operation, otherwise require an explicit task ID such as `12345_7`. Never broaden the target to a user, partition, or unrelated job collection.
 
 ## Initial setup and readiness
 
@@ -39,7 +39,7 @@ Guide setup in four stages:
 1. Collect the missing non-secret connection, verification, workspace, local-path, and authentication-method information; never ask the user to paste a password or private-key content into the conversation.
 2. Prepare a local `.env` template and explain that the trusted launcher must load it because `slurm-agent` does not load `.env` files itself.
 3. Use `discover` output plus the user's workload requirements to propose a conservative policy, and require separate authorization before writing or replacing the policy file.
-4. Check binary, environment, connectivity, runtime executables, policy parsing, and policy-scoped queries; report compute-node path visibility as unverified until the operator confirms it or an authorized job demonstrates it.
+4. Check binary, environment, connectivity, runtime executables, policy parsing, and policy-scoped queries; distinguish directly validated, operator-confirmed, blocked, and still-unverified prerequisites.
 
 Initial setup authorizes guidance only. Create or modify a local `.env` or policy file only when the user explicitly requests that file change and provides its exact path. Never read, print, or copy secret values from an existing credential-bearing file.
 

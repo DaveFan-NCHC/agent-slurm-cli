@@ -8,7 +8,7 @@ slurm-agent release 12345
 slurm-agent requeue 12345
 ```
 
-These operations change external state. Run them only when the user requests the operation for that explicit job or array task ID. A parent array ID affects the whole array. `release` only removes a user hold, and `requeue` restarts the batch script from the beginning with the same job ID. Do not retry an ambiguous control failure automatically.
+These operations change external state. Run them only when the user requests the operation for that explicit job or array task ID. A parent array ID affects every task in the array, so use it only when the user explicitly requests whole-array hold, release, or requeue; otherwise require an explicit task ID such as `12345_7`. `release` only removes a user hold, and `requeue` restarts the batch script from the beginning with the same job ID. Do not retry an ambiguous control failure automatically.
 
 ## Update and signal
 
@@ -18,7 +18,7 @@ slurm-agent update 12345 --dependency afterok:12344 --array-concurrency 8
 slurm-agent signal 12345 --signal USR1 --scope batch
 ```
 
-Both commands change external state. Run them only for the explicit owned job or array task requested by the user. `update` exposes only time, dependency, and array-concurrency fields; do not propose generic `scontrol` fields. All dependency references must be owned and policy-approved. `signal` accepts only policy-allowed names and the scopes `steps`, `batch`, or `full`; default to `steps` unless the user needs the batch script or its full process tree. Do not retry an ambiguous result automatically.
+Both commands change external state. Run them only for the explicit owned job or array task requested by the user. A parent array ID applies the update or signal to the whole array, so use it only when the user explicitly requests that scope; otherwise require an explicit task ID such as `12345_7`. `update` exposes only time, dependency, and array-concurrency fields; do not propose generic `scontrol` fields. Treat an array-concurrency change as a whole-array update and require explicit whole-array intent. All dependency references must be owned and policy-approved. `signal` accepts only policy-allowed names and the scopes `steps`, `batch`, or `full`; default to `steps` unless the user needs the batch script or its full process tree. Do not retry an ambiguous result automatically.
 
 ## Logs
 
