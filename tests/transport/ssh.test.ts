@@ -10,6 +10,12 @@ const captured = vi.hoisted(() => ({
   authMethods: [] as string[],
   interactivePromptCount: 0,
   interactivePromptEcho: false,
+  interactiveChallenges: [] as Array<{
+    name: string;
+    instructions: string;
+    prompts: Array<{ prompt: string; echo: boolean }>;
+  }>,
+  banner: "",
   replies: [] as string[][],
   completeAfterPrimary: false,
   closeBeforeReady: false,
@@ -58,20 +64,25 @@ vi.mock("ssh2", async () => {
         return type;
       };
       const interactive = (complete: () => void): void => {
-        if (captured.interactivePromptCount === 0) {
+        const challenge = captured.interactiveChallenges.shift();
+        if (!challenge && captured.interactivePromptCount === 0) {
           complete();
           return;
         }
-        const prompts = Array.from(
+        const prompts = challenge?.prompts ?? Array.from(
           { length: captured.interactivePromptCount },
           () => ({ prompt: "Password: ", echo: captured.interactivePromptEcho }),
         );
-        this.emit("keyboard-interactive", "SSH", "", "", prompts, (replies: string[]) => {
+        this.emit("keyboard-interactive", challenge?.name ?? "SSH", challenge?.instructions ?? "", "", prompts, (replies: string[]) => {
           captured.replies.push(replies);
-          queueMicrotask(complete);
+          queueMicrotask(() => {
+            if (captured.interactiveChallenges.length > 0) interactive(complete);
+            else complete();
+          });
         });
       };
       queueMicrotask(() => {
+        if (captured.banner) this.emit("banner", captured.banner);
         connection.authHandler!([], false, (first) => {
           const firstType = record(first);
           if (captured.completeAfterPrimary) {
@@ -131,7 +142,7 @@ vi.mock("ssh2", async () => {
   return { Client: MockClient };
 });
 
-import { SshExecutor } from "../../src/transport/ssh.js";
+import { SshExecutor, type SshAuthChallenge } from "../../src/transport/ssh.js";
 
 describe("SSH authentication", () => {
   beforeEach(() => {
@@ -140,6 +151,8 @@ describe("SSH authentication", () => {
     captured.authMethods = [];
     captured.interactivePromptCount = 0;
     captured.interactivePromptEcho = false;
+    captured.interactiveChallenges = [];
+    captured.banner = "";
     captured.replies = [];
     captured.completeAfterPrimary = false;
     captured.closeBeforeReady = false;
@@ -455,4 +468,75 @@ describe("SSH authentication", () => {
     await expect(executor.run({ executable: "squeue", args: [] }))
       .rejects.toMatchObject({ code: "SSH_AUTH_FAILED" });
   });
+
+  it("forwards successive manual challenges and keeps the authenticated connection open", async () => {
+    captured.banner = "Welcome to Nano4";
+    captured.interactiveChallenges = [
+      {
+        name: "2FA",
+        instructions: "Choose a login method",
+        prompts: [{ prompt: "Login method: ", echo: true }],
+      },
+      {
+        name: "2FA",
+        instructions: "",
+        prompts: [{ prompt: "Password: ", echo: false }],
+      },
+    ];
+    const challenges: SshAuthChallenge[] = [];
+    const executor = new SshExecutor({
+      host: "nano4.example", port: 22, user: "alice",
+      authentication: { type: "keyboard-interactive-manual" },
+      hostFingerprint: "SHA256:test", workspace: "/work", timeoutMs: 30000,
+      readyTimeoutMs: 30000, pushAuthentication: false,
+    }, async (challenge) => {
+      challenges.push(challenge);
+      return challenge.prompts[0]?.echo ? ["2"] : ["user password"];
+    });
+
+    await executor.open();
+    expect(challenges).toEqual([
+      {
+        endpoint: "ssh", host: "nano4.example", port: 22, user: "alice",
+        banners: ["Welcome to Nano4"], name: "2FA", instructions: "Choose a login method",
+        prompts: [{ prompt: "Login method: ", echo: true }],
+      },
+      {
+        endpoint: "ssh", host: "nano4.example", port: 22, user: "alice",
+        banners: [], name: "2FA", instructions: "",
+        prompts: [{ prompt: "Password: ", echo: false }],
+      },
+    ]);
+    expect(captured.replies).toEqual([["2"], ["user password"]]);
+    expect(executor.isConnected()).toBe(true);
+    expect(executor.connectionStatus()).toEqual({ command: true, transfer: "shared" });
+    await executor.run({ executable: "squeue", args: [] });
+    expect(captured.connections).toHaveLength(1);
+
+    executor.preventReconnect();
+    await executor.close();
+    expect(executor.isConnected()).toBe(false);
+    await expect(executor.run({ executable: "squeue", args: [] }))
+      .rejects.toMatchObject({ code: "SESSION_LOST" });
+  });
+
+  it.each(["wrong answer count", "rejected challenge"])(
+    "rejects a manual %s without sending an SSH answer",
+    async (failure) => {
+      captured.interactivePromptCount = 1;
+      const executor = new SshExecutor({
+        host: "nano4.example", port: 22, user: "alice",
+        authentication: { type: "keyboard-interactive-manual" },
+        hostFingerprint: "SHA256:test", workspace: "/work", timeoutMs: 30000,
+        readyTimeoutMs: 30000, pushAuthentication: false,
+      }, async () => {
+        if (failure === "rejected challenge") throw new Error("Operator unavailable");
+        return [];
+      });
+
+      await expect(executor.open()).rejects.toMatchObject({ code: "SSH_AUTH_FAILED" });
+      expect(captured.replies).toEqual([]);
+      await executor.close();
+    },
+  );
 });
