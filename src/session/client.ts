@@ -6,6 +6,7 @@ import type {
   SafeArtifactTransfer, SafeCommand, SafeSubmissionUpload,
 } from "../transport/types.js";
 import { SshExecutor } from "../transport/ssh.js";
+import type { SshAuthChallenge } from "../transport/ssh.js";
 import { readSessionMetadata, removeSessionFiles, sessionPaths } from "./paths.js";
 
 const MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
@@ -24,7 +25,9 @@ interface RpcResponse {
 }
 
 export interface SessionStatus {
-  state: "connecting" | "ready" | "disconnected";
+  state: "connecting" | "auth_required" | "ready" | "disconnected";
+  challenge?: { id: string } & SshAuthChallenge;
+  error?: { code: string; message: string };
   created_at: string;
   last_activity_at: string;
   idle_expires_at: string;
@@ -175,7 +178,15 @@ export class PreferredRemoteExecutor implements RemoteExecutor {
 
   private executor(): Promise<RemoteExecutor> {
     this.selected ??= activeSessionExecutor(this.config).then(
-      (session) => session ?? this.fallbackFactory(this.config),
+      (session) => {
+        if (session) return session;
+        if (this.config.authentication.type === "keyboard-interactive-manual") {
+          throw new AgentError(
+            "SESSION_AUTH_REQUIRED", "Open and answer the SSH session authentication challenges first.", ExitCode.SshFailure,
+          );
+        }
+        return this.fallbackFactory(this.config);
+      },
     );
     return this.selected;
   }

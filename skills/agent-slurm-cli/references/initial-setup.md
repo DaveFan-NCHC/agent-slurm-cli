@@ -8,7 +8,7 @@ Collect these non-secret values from the user or operator:
 
 - SSH login hostname, port, and account name.
 - The operator-approved pinned `slurm-agent` version, when version compliance must be verified rather than merely reported.
-- Authentication method: private key, SSH password, or PAM keyboard-interactive password. For a private key, ask only for its absolute local path. For password authentication, ask the user to place the password in the trusted runtime or secret manager; never ask them to paste it into the conversation.
+- Authentication method: private key, SSH password, PAM keyboard-interactive password, or manual keyboard-interactive. For a private key, ask only for its absolute local path. For stored password authentication, ask the user to place the password in the trusted runtime or secret manager.
 - Host verification method: an absolute local `known_hosts` path or an operator-verified `SHA256:...` host-key fingerprint. Never invent or accept an unverified fingerprint merely to make connection setup pass.
 - A remote workspace absolute path shared at the same path by the login node and every eligible compute node.
 - Optional dedicated SFTP hostname, port, user, and verification information when transfers use a different endpoint. It must expose the same remote workspace path.
@@ -16,7 +16,7 @@ Collect these non-secret values from the user or operator:
 - Remote executable paths for Apptainer, `srun`, and `modulecmd` when cluster defaults are not correct.
 - The intended workload: partitions, accounts or QOS, CPU/memory/time bounds, GPU types and counts, arrays, dependencies, launchers, MPI modes, modules, runtime images or virtualenvs, signals, inputs, logs, and artifact limits.
 
-Do not request private-key content, password values, OTPs, recovery codes, or other credentials. Do not inspect an existing credential-bearing `.env` merely to summarize it. If secrets are already managed outside the Agent, record only that the required variable is supplied.
+During setup, do not request private-key content, password values, OTPs, recovery codes, or other credentials. Manual session challenges are handled later through the connection workflow. Do not inspect an existing credential-bearing `.env` merely to summarize it. If secrets are already managed outside the Agent, record only that the required variable is supplied.
 
 ## 2. Prepare the trusted `.env`
 
@@ -36,6 +36,7 @@ SLURM_SSH_KEY_PATH=<absolute-local-private-key-path>
 # SLURM_SSH_PASSWORD=<inject-through-trusted-secret-management>
 # SLURM_SSH_PASSWORD_AUTH_METHOD=password
 # SLURM_SSH_PUSH_AUTH=false
+# SLURM_SSH_AUTH_MODE=keyboard-interactive-manual
 
 # Choose at least one host-verification method.
 SLURM_SSH_KNOWN_HOSTS=<absolute-local-known-hosts-path>
@@ -61,7 +62,7 @@ SLURM_REMOTE_MODULECMD_PATH=/usr/bin/modulecmd
 
 `SLURM_SSH_PORT` defaults to `22`. The three remote executable paths also have conventional defaults, but state them explicitly when the cluster differs. `SLURM_POLICY_PATH` defaults to `./slurm-agent-policy.yaml`; prefer an explicit protected absolute path for a managed installation. `SLURM_LOCAL_JOB_WORKSPACE` is needed for generated scripts and staged inputs, and `SLURM_LOCAL_ARTIFACTS` is needed for downloads.
 
-Choose exactly one of `SLURM_SSH_KEY_PATH` and `SLURM_SSH_PASSWORD`. Password authentication defaults to the SSH `password` method; use `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive` only for the supported single hidden PAM password prompt. Dynamic OTP entry is unsupported. When automatic out-of-band push approval is required, configure `SLURM_SSH_PUSH_AUTH=true` and a bounded `SLURM_SSH_AUTH_TIMEOUT_MS` in the trusted environment.
+Choose one authentication mode. Automatic modes use exactly one of `SLURM_SSH_KEY_PATH` and `SLURM_SSH_PASSWORD`. Password authentication defaults to the SSH `password` method; use `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive` for the supported single hidden PAM password prompt. For manual prompts, use `SLURM_SSH_AUTH_MODE=keyboard-interactive-manual` without key, password, password-method, or push-auth settings, then follow [connection-and-discovery.md](connection-and-discovery.md). When automatic out-of-band push approval is required, configure `SLURM_SSH_PUSH_AUTH=true` and a bounded `SLURM_SSH_AUTH_TIMEOUT_MS` in the trusted environment.
 
 Before continuing, confirm that local paths are absolute, required directories exist and are writable by the CLI account, credential and host-verification files are readable by that account, and the `.env` loader actually exports the variables into the `slurm-agent` process. Report missing variable names, never their secret values.
 

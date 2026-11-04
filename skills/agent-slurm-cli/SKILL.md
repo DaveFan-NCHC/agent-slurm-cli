@@ -22,7 +22,7 @@ Do not load every reference by default. Do not guess details from a reference th
 - Invoke only `slurm-agent --version` or the `session`, `discover`, `submit`, `policy`, `modules`, `cluster-info`, `nodes`, `list`, `history`, `fairshare`, `status`, `diagnose`, `usage`, `wait`, `logs`, `cancel`, `hold`, `release`, `requeue`, `update`, `signal`, `artifacts`, or `artifact` subcommands.
 - Never invoke or propose `ssh`, `exec`, `shell`, `run`, `scp`, `sftp`, arbitrary remote commands, or arbitrary remote/local paths.
 - Treat stdout as the machine-readable JSON response. Audit records may appear on stderr and must not be mixed into JSON parsing.
-- Do not expose SSH keys, credentials, or trusted `SLURM_*` environment values.
+- Do not print SSH keys, stored credentials, or trusted `SLURM_*` environment values. Manual session authentication follows the explicit challenge/answer flow in the connection reference.
 - Use the installed, pinned executable in production. Do not use `npm`, `npx`, or `node` at agent runtime.
 - Do not bypass a policy denial by changing partitions, resources, paths, or command forms unless the user supplies an authorized alternative.
 - Do not automatically retry an ambiguous state-changing command; the remote operation may already have started.
@@ -36,7 +36,7 @@ Read it when the user is configuring Slurm Agent for the first time, asks for a 
 
 Guide setup in four stages:
 
-1. Collect the missing non-secret connection, verification, workspace, local-path, and authentication-method information; never ask the user to paste a password or private-key content into the conversation.
+1. Collect the missing non-secret connection, verification, workspace, local-path, and authentication-method information; do not request credentials during setup. Manual session challenges follow the connection reference after setup.
 2. Prepare a local `.env` template and explain that the trusted launcher must load it because `slurm-agent` does not load `.env` files itself.
 3. Use `discover` output plus the user's workload requirements to propose a conservative policy, and require separate authorization before writing or replacing the policy file.
 4. Check binary, environment, connectivity, runtime executables, policy parsing, and policy-scoped queries; distinguish directly validated, operator-confirmed, blocked, and still-unverified prerequisites.
@@ -49,7 +49,7 @@ Required reference: [references/connection-and-discovery.md](references/connecti
 
 Read it before:
 
-- opening, inspecting, or closing a persistent session;
+- opening, answering, inspecting, or closing a persistent session;
 - discovering cluster, module, association, or runtime inventory for policy planning;
 - diagnosing login-node versus compute-node workspace, runtime, executable, log, or artifact visibility.
 

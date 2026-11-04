@@ -111,9 +111,40 @@ function attachSftp(session) {
 }
 
 const clients = new Set();
-const server = new Server({ hostKeys: [hostKey] }, (client) => {
+const server = new Server({
+  hostKeys: [hostKey],
+  banner: process.env.SLURM_TEST_AUTH_MODE?.startsWith("interactive") ? "Welcome to the test cluster\n" : undefined,
+}, (client) => {
   clients.add(client);
   client.on("authentication", (context) => {
+    if (process.env.SLURM_TEST_AUTH_MODE?.startsWith("interactive")) {
+      if (context.username !== process.env.SLURM_TEST_USER || context.method !== "keyboard-interactive") {
+        context.reject(["keyboard-interactive"]);
+        return;
+      }
+      if (process.env.SLURM_TEST_AUTH_MODE === "interactive-multi") {
+        context.prompt([
+          { prompt: "Login method: ", echo: true },
+          { prompt: "Password: ", echo: false },
+        ], "SSH", "2. Mobile APP PUSH", (answers) => {
+          if (answers[0] === "2" && answers[1] === "test password") context.accept();
+          else context.reject(["keyboard-interactive"]);
+        });
+        return;
+      }
+      context.prompt(
+        [{ prompt: "Login method: ", echo: true }], "SSH", "1. Mobile APP OTP\n2. Mobile APP PUSH\n3. Email OTP",
+        (selection) => {
+          if (selection[0] !== "2") { context.reject(["keyboard-interactive"]); return; }
+          context.prompt([{ prompt: "Password: ", echo: false }], "SSH", "",
+            (password) => {
+              if (password[0] !== "test password") { context.reject(["keyboard-interactive"]); return; }
+              setTimeout(() => context.accept(), 700);
+            });
+        },
+      );
+      return;
+    }
     if (context.username !== process.env.SLURM_TEST_USER || context.method !== "publickey") {
       context.reject();
       return;

@@ -10,7 +10,8 @@ export interface SshConnectionConfig {
   authentication:
     | { type: "private-key"; keyPath: string }
     | { type: "password"; password: string }
-    | { type: "keyboard-interactive-password"; password: string };
+    | { type: "keyboard-interactive-password"; password: string }
+    | { type: "keyboard-interactive-manual" };
   knownHostsPath?: string;
   hostFingerprint?: string;
   readyTimeoutMs: number;
@@ -91,8 +92,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new AgentError("CONFIGURATION_ERROR", "SLURM_SSH_PUSH_AUTH must be true or false.", ExitCode.General);
   }
   const pushAuthentication = pushText === "true";
+  const authMode = env.SLURM_SSH_AUTH_MODE?.trim().toLowerCase();
+  if (authMode !== undefined && authMode !== "keyboard-interactive-manual") {
+    throw new AgentError("CONFIGURATION_ERROR", "SLURM_SSH_AUTH_MODE must be keyboard-interactive-manual.", ExitCode.General);
+  }
   const readyTimeoutText = env.SLURM_SSH_AUTH_TIMEOUT_MS?.trim()
-    || (pushAuthentication ? "120000" : String(timeoutMs));
+    || (authMode ? "600000" : pushAuthentication ? "120000" : String(timeoutMs));
   const readyTimeoutMs = Number(readyTimeoutText);
   if (!Number.isInteger(readyTimeoutMs) || readyTimeoutMs < 1000 || readyTimeoutMs > 600000) {
     throw new AgentError("CONFIGURATION_ERROR", "SLURM_SSH_AUTH_TIMEOUT_MS must be between 1000 and 600000.", ExitCode.General);
@@ -148,6 +153,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       ExitCode.General,
     );
   }
+  if (authMode && (keyPath || hasPassword || passwordMethodValue || pushAuthentication)) {
+    throw new AgentError(
+      "CONFIGURATION_ERROR",
+      "SLURM_SSH_AUTH_MODE=keyboard-interactive-manual cannot be combined with SSH key, password, password method, or push authentication settings.",
+      ExitCode.General,
+    );
+  }
   if (keyPath && passwordMethodValue) {
     throw new AgentError(
       "CONFIGURATION_ERROR",
@@ -162,14 +174,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       ExitCode.General,
     );
   }
-  if (!keyPath && !hasPassword) {
+  if (!authMode && !keyPath && !hasPassword) {
     throw new AgentError(
       "CONFIGURATION_ERROR",
       "SLURM_SSH_KEY_PATH or SLURM_SSH_PASSWORD is required.",
       ExitCode.General,
     );
   }
-  const authentication: SshConnectionConfig["authentication"] = keyPath
+  const authentication: SshConnectionConfig["authentication"] = authMode
+    ? { type: "keyboard-interactive-manual" }
+    : keyPath
     ? { type: "private-key", keyPath }
     : passwordMethod === "keyboard-interactive"
       ? { type: "keyboard-interactive-password", password: password! }

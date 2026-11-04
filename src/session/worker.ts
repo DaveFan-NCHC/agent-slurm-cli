@@ -3,7 +3,7 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { loadConfig } from "../config/loader.js";
 import { AgentError, ExitCode } from "../errors/errors.js";
-import { SshExecutor } from "../transport/ssh.js";
+import { SshExecutor, type SshAuthChallenge, type SshAuthChallengeHandler } from "../transport/ssh.js";
 import type {
   ArtifactDownload, RemoteExecutor, RemoteResult, SafeArtifactBundleTransfer,
   SafeArtifactTransfer, SafeCommand, SafeSubmissionUpload,
@@ -22,6 +22,8 @@ interface WorkerRequest {
   command?: SafeCommand;
   transfer?: SafeArtifactTransfer | SafeArtifactBundleTransfer;
   upload?: Omit<SafeSubmissionUpload, "content">;
+  challengeId?: string;
+  answers?: string[];
 }
 
 export interface SessionWorkerExecutor extends RemoteExecutor {
@@ -36,7 +38,10 @@ export interface SessionWorkerExecutor extends RemoteExecutor {
 }
 
 export interface SessionWorkerDependencies {
-  createExecutor?: (config: ReturnType<typeof loadConfig>["ssh"]) => SessionWorkerExecutor;
+  createExecutor?: (
+    config: ReturnType<typeof loadConfig>["ssh"],
+    onAuthChallenge: SshAuthChallengeHandler,
+  ) => SessionWorkerExecutor;
 }
 
 function serializeError(cause: unknown): Record<string, unknown> {
@@ -62,17 +67,78 @@ export async function runSessionWorker(dependencies: SessionWorkerDependencies =
   const token = randomBytes(32).toString("hex");
   const createdAtMs = Date.now();
   let lastActivityAtMs = createdAtMs;
-  let state: "connecting" | "ready" | "disconnected" = "connecting";
+  let state: "connecting" | "auth_required" | "ready" | "disconnected" = "connecting";
   let shuttingDown = false;
   let expiryTimer: NodeJS.Timeout | undefined;
   let operationQueue: Promise<void> = Promise.resolve();
-  const executor = dependencies.createExecutor?.(config.ssh) ?? new SshExecutor(config.ssh);
+  let opening: Promise<void> | undefined;
+  let connectionFailure: AgentError | undefined;
+  let pendingChallenge: {
+    id: string;
+    challenge: SshAuthChallenge;
+    resolve: (answers: string[]) => void;
+    reject: (error: AgentError) => void;
+  } | undefined;
+  const stateWaiters = new Set<() => void>();
+  const changed = (): void => {
+    for (const waiter of stateWaiters) waiter();
+    stateWaiters.clear();
+  };
+  const waitForChange = (milliseconds: number): Promise<void> => new Promise((resolve) => {
+    const finish = (): void => {
+      clearTimeout(timer);
+      stateWaiters.delete(finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, milliseconds);
+    stateWaiters.add(finish);
+  });
+  const onAuthChallenge: SshAuthChallengeHandler = (challenge) => new Promise((resolve, reject) => {
+    if (shuttingDown || connectionFailure) {
+      reject(new AgentError("SESSION_LOST", "SSH session closed during authentication.", ExitCode.SshFailure));
+      return;
+    }
+    if (pendingChallenge) {
+      reject(new AgentError("SESSION_PROTOCOL_ERROR", "Another SSH authentication challenge is already pending.", ExitCode.SshFailure));
+      return;
+    }
+    pendingChallenge = { id: randomBytes(16).toString("hex"), challenge, resolve, reject };
+    state = "auth_required";
+    lastActivityAtMs = Date.now();
+    changed();
+  });
+  const executor = dependencies.createExecutor?.(config.ssh, onAuthChallenge)
+    ?? new SshExecutor(config.ssh, onAuthChallenge);
+  const beginOpen = (): void => {
+    if (opening) return;
+    state = "connecting";
+    opening = Promise.resolve().then(() => executor.open()).then(() => {
+      executor.preventReconnect();
+      if (shuttingDown) return;
+      state = "ready";
+      lastActivityAtMs = Date.now();
+      scheduleExpiry();
+      changed();
+    }).catch((cause: unknown) => {
+      connectionFailure = cause instanceof AgentError ? cause : new AgentError(
+        "SSH_CONNECTION_FAILED", "Persistent SSH connection failed.", ExitCode.SshFailure,
+      );
+      state = "disconnected";
+      pendingChallenge?.reject(connectionFailure);
+      pendingChallenge = undefined;
+      changed();
+    });
+  };
 
   const status = (): Record<string, unknown> => {
     const connections = executor.connectionStatus();
     if (state === "ready" && !executor.isConnected()) state = "disconnected";
     return {
       state,
+      ...(pendingChallenge ? { challenge: { id: pendingChallenge.id, ...pendingChallenge.challenge } } : {}),
+      ...(state === "disconnected" && connectionFailure ? {
+        error: { code: connectionFailure.code, message: connectionFailure.message },
+      } : {}),
       created_at: new Date(createdAtMs).toISOString(),
       last_activity_at: new Date(lastActivityAtMs).toISOString(),
       idle_expires_at: new Date(lastActivityAtMs + config.ssh.sessionIdleTimeoutMs).toISOString(),
@@ -107,16 +173,35 @@ export async function runSessionWorker(dependencies: SessionWorkerDependencies =
             result = status();
             break;
           case "open":
-            if (state !== "ready") {
-              state = "connecting";
-              await executor.open();
-              executor.preventReconnect();
-              state = "ready";
-              lastActivityAtMs = Date.now();
-              scheduleExpiry();
-            }
+            if (state !== "ready" && state !== "auth_required") beginOpen();
+            if (state === "connecting") await waitForChange(
+              config.ssh.authentication.type === "keyboard-interactive-manual" ? 1000 : config.ssh.readyTimeoutMs,
+            );
+            if (state === "disconnected") throw connectionFailure ?? new AgentError(
+              "SESSION_LOST", "The persistent SSH session disconnected.", ExitCode.SshFailure,
+            );
             result = status();
             break;
+          case "answer": {
+            const pending = pendingChallenge;
+            if (state !== "auth_required" || !pending || request.challengeId !== pending.id) {
+              throw new AgentError("SESSION_PROTOCOL_ERROR", "SSH authentication challenge is not current.", ExitCode.SshFailure);
+            }
+            if (!Array.isArray(request.answers) || request.answers.length !== pending.challenge.prompts.length
+                || request.answers.some((answer) => typeof answer !== "string" || Buffer.byteLength(answer) > 16384)) {
+              throw new AgentError("SESSION_PROTOCOL_ERROR", "SSH authentication answers do not match the current prompts.", ExitCode.SshFailure);
+            }
+            pendingChallenge = undefined;
+            state = "connecting";
+            pending.resolve(request.answers);
+            await waitForChange(500);
+            const current = status();
+            if (current.state === "disconnected") throw connectionFailure ?? new AgentError(
+              "SESSION_LOST", "The persistent SSH session disconnected.", ExitCode.SshFailure,
+            );
+            result = current;
+            break;
+          }
           case "run":
             if (state !== "ready" || !request.command) throw new AgentError(
               "SESSION_LOST", "The persistent SSH session is not ready.", ExitCode.SshFailure,
@@ -163,7 +248,7 @@ export async function runSessionWorker(dependencies: SessionWorkerDependencies =
       } catch (cause) {
         if (state === "ready" && !executor.isConnected()) state = "disconnected";
         writeResponse(socket, { ok: false, error: serializeError(cause) });
-        if (request.method === "open") setImmediate(() => { void shutdown(); });
+        if (request.method === "open" && state === "disconnected") setImmediate(() => { void shutdown(); });
       }
     };
 
@@ -200,7 +285,7 @@ export async function runSessionWorker(dependencies: SessionWorkerDependencies =
         return;
       }
       handling = true;
-      if (parsed.method === "ping") {
+      if (parsed.method === "ping" || parsed.method === "answer") {
         void handle(parsed, buffered);
       } else {
         operationQueue = operationQueue.then(() => handle(parsed!, buffered)).catch(() => undefined);
@@ -212,6 +297,8 @@ export async function runSessionWorker(dependencies: SessionWorkerDependencies =
   const shutdown = async (): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
+    pendingChallenge?.reject(new AgentError("SESSION_LOST", "SSH session closed during authentication.", ExitCode.SshFailure));
+    pendingChallenge = undefined;
     if (expiryTimer) clearTimeout(expiryTimer);
     server.close();
     await executor.close().catch(() => undefined);

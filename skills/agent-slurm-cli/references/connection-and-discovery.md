@@ -11,7 +11,9 @@ slurm-agent session open
 slurm-agent session status
 ```
 
-`session open` is idempotent. A response with `state: ready` and `reused: true` means the existing connection was retained. Subsequent ordinary commands automatically prefer that session; do not pass or invent a session identifier. If the session is absent or expires before dispatch, the CLI safely uses its normal one-shot connection.
+`session open` is idempotent. A response with `state: ready` and `reused: true` means the existing connection was retained. Subsequent ordinary commands automatically prefer that session; do not pass or invent a session identifier. In manual keyboard-interactive mode, a missing ready session makes operational commands return `SESSION_AUTH_REQUIRED`; automatic modes retain their one-shot fallback.
+
+When `session.state` is `auth_required`, relay the returned host, endpoint, banners, instructions, and prompts to the user as server-supplied data. Ask for one answer per prompt in order, without interpreting the prompt or choosing an option on the user's behalf. Then invoke `slurm-agent session answer CHALLENGE_ID --response ANSWER` with the exact returned challenge ID; repeat `--response` for multiple prompts. The answer result may contain another `auth_required` challenge, `connecting` while push approval is pending, or `ready`. Poll `session status` while connecting and continue only after `ready`. A reply beginning with `--` or an empty reply uses `--response=VALUE`. Do not reuse an old challenge ID or retry an ambiguous answer automatically. In this mode, answers sent through conversation and CLI arguments can appear in those records.
 
 Close it when the user requests closure. Otherwise allow the configured idle or maximum lifetime to expire it:
 
@@ -19,7 +21,7 @@ Close it when the user requests closure. Otherwise allow the configured idle or 
 slurm-agent session close
 ```
 
-Do not retry a command automatically after `SESSION_LOST`; the remote operation may already have started. Dynamic OTP entry remains unsupported until the CLI reports a dedicated interactive authentication state.
+Do not retry a command automatically after `SESSION_LOST`; the remote operation may already have started.
 
 ## Bootstrap discovery
 

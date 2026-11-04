@@ -179,6 +179,7 @@ export class SshTestCluster {
     fingerprint: string;
     sshServer: ChildProcess;
     user: string;
+    authMode?: "interactive" | "interactive-multi";
   }) {
     this.root = options.root;
     this.port = options.port;
@@ -198,7 +199,11 @@ export class SshTestCluster {
       SLURM_SSH_HOST: "127.0.0.1",
       SLURM_SSH_PORT: String(this.port),
       SLURM_SSH_USER: this.user,
-      SLURM_SSH_KEY_PATH: this.privateKey,
+      SLURM_SSH_KEY_PATH: options.authMode ? undefined : this.privateKey,
+      SLURM_SSH_AUTH_MODE: options.authMode ? "keyboard-interactive-manual" : undefined,
+      SLURM_SSH_PASSWORD: undefined,
+      SLURM_SSH_PASSWORD_AUTH_METHOD: undefined,
+      SLURM_SSH_PUSH_AUTH: undefined,
       SLURM_SSH_HOST_FINGERPRINT: this.fingerprint,
       SLURM_REMOTE_WORKSPACE: this.workspace,
       SLURM_LOCAL_JOB_WORKSPACE: this.localWorkspace,
@@ -212,14 +217,18 @@ export class SshTestCluster {
     };
   }
 
-  static async start(): Promise<SshTestCluster> {
+  static async start(options: { authMode?: "interactive" | "interactive-multi" } = {}): Promise<SshTestCluster> {
     const root = mkdtempSync(join(tmpdir(), "slurm-agent-integration-"));
     const user = userInfo().username;
     const hostKey = join(root, "host-key");
     const clientKey = join(root, "client-key");
     const unauthorizedKey = join(root, "unauthorized-key");
     for (const path of [hostKey, clientKey, unauthorizedKey]) {
-      const keyPair = utils.generateKeyPairSync("ed25519");
+      let keyPair = utils.generateKeyPairSync("ed25519");
+      for (let attempt = 0; attempt < 10 && utils.parseKey(keyPair.public) instanceof Error; attempt += 1) {
+        keyPair = utils.generateKeyPairSync("ed25519");
+      }
+      if (utils.parseKey(keyPair.public) instanceof Error) throw new Error("Unable to generate a valid SSH test key");
       writeFileSync(path, keyPair.private, { mode: 0o600 });
       writeFileSync(`${path}.pub`, keyPair.public, { mode: 0o600 });
     }
@@ -253,11 +262,12 @@ export class SshTestCluster {
         SLURM_TEST_AUTHORIZED_KEY: join(root, "authorized_keys"),
         SLURM_TEST_PORT: String(port),
         SLURM_TEST_USER: user,
+        SLURM_TEST_AUTH_MODE: options.authMode,
         SLURM_TEST_PATH: `${bin}:/usr/local/bin:/usr/bin:/bin`,
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
-    const cluster = new SshTestCluster({ root, port, fingerprint, sshServer, user });
+    const cluster = new SshTestCluster({ root, port, fingerprint, sshServer, user, authMode: options.authMode });
     sshServer.stdout?.setEncoding("utf8");
     sshServer.stderr?.setEncoding("utf8");
     sshServer.stdout?.on("data", (chunk: string) => { cluster.serverOutput += chunk; });

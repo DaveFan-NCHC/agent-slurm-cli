@@ -5,7 +5,7 @@
 The public interface contains only these Slurm lifecycle operations:
 
 ```text
-slurm-agent session open|status|close
+slurm-agent session open|status|close|answer
 slurm-agent submit
 slurm-agent policy
 slurm-agent discover cluster|modules|associations|runtimes
@@ -98,8 +98,9 @@ For Nano4, use `nano4.nchc.org.tw:22` for `SLURM_SSH_*` and `nano4.nchc.org.tw:2
 | Private key plus automatic push | `publickey` partial success, followed by zero-prompt `keyboard-interactive` while the server waits for approval | `SLURM_SSH_KEY_PATH` and `SLURM_SSH_PUSH_AUTH=true` |
 | Standard password plus automatic push | `password` partial success, followed by zero-prompt `keyboard-interactive` while the server waits for approval | `SLURM_SSH_PASSWORD` and `SLURM_SSH_PUSH_AUTH=true` |
 | PAM password plus automatic push | One hidden password prompt, followed by an automatic push in the same PAM `keyboard-interactive` exchange | `SLURM_SSH_PASSWORD`, `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive`, and `SLURM_SSH_PUSH_AUTH=true` |
+| Manual keyboard-interactive | Any sequence of server prompts, answered through a persistent CLI session | `SLURM_SSH_AUTH_MODE=keyboard-interactive-manual`; omit key, password, password-method, and push-auth settings |
 
-All scenarios still require `SLURM_SSH_KNOWN_HOSTS` or `SLURM_SSH_HOST_FINGERPRINT`. The CLI does not support prompts for dynamic OTP values, recovery codes, push-option selection, arbitrary multi-question challenges, or WebAuthn/FIDO interaction. A push flow must be initiated automatically by the server and completed out of band on the user's device.
+All scenarios still require `SLURM_SSH_KNOWN_HOSTS` or `SLURM_SSH_HOST_FINGERPRINT`. Manual keyboard-interactive mode forwards the server's challenge text and replies without interpreting them. The automatic modes still reject dynamic OTP, push-option selection, and multi-question challenges. WebAuthn/FIDO interaction is unsupported.
 
 Choose exactly one SSH authentication method. Private-key authentication uses `SLURM_SSH_KEY_PATH` as shown above. To use password authentication instead, omit that variable and set the password in the trusted runtime environment:
 
@@ -125,7 +126,22 @@ export SLURM_SSH_AUTH_TIMEOUT_MS=120000
 
 The PAM password mode can also wait for an automatic push within the same keyboard-interactive exchange. In that case use both `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive` and `SLURM_SSH_PUSH_AUTH=true`; after receiving the password, the server must initiate the push without another prompt.
 
-The authentication timeout defaults to 120 seconds in push mode and can be set from 1000 to 600000 milliseconds. The CLI waits on the same SSH connection until the user approves, denies, or the timeout expires. Without an explicitly opened persistent session, every CLI invocation creates a new SSH connection and may therefore generate a new push request. Modes that ask the CLI to enter an OTP or select a push option are rejected.
+The authentication timeout defaults to 120 seconds in automatic push mode and 600 seconds in manual keyboard-interactive mode; `SLURM_SSH_AUTH_TIMEOUT_MS` can be set from 1000 to 600000 milliseconds. The CLI waits on the same SSH connection until the user approves, denies, or the timeout expires. Without an explicitly opened persistent session, every CLI invocation creates a new SSH connection and may therefore generate a new push request.
+
+For a server that asks the user to choose a login method, then enter a password or OTP, use manual mode:
+
+```bash
+export SLURM_SSH_AUTH_MODE=keyboard-interactive-manual
+unset SLURM_SSH_KEY_PATH SLURM_SSH_PASSWORD SLURM_SSH_PASSWORD_AUTH_METHOD SLURM_SSH_PUSH_AUTH
+slurm-agent session open
+# session.state: auth_required; session.challenge includes id, endpoint, host, banners,
+# name, instructions, and ordered prompts with their echo flags.
+slurm-agent session answer CHALLENGE_ID --response '2'
+slurm-agent session answer NEXT_CHALLENGE_ID --response 'answer from user'
+slurm-agent session status
+```
+
+Repeat `session answer` for each returned challenge. Supply one `--response` per prompt, in order; use `--response=VALUE` if a reply begins with `--` or is empty. `session answer` returns the next challenge, `connecting` while the server waits (for example, for mobile push approval), or `ready`. Poll `session status` while connecting. The challenge identifies `ssh` or `sftp` when a separate transfer endpoint is configured. Replies are passed unchanged to the current SSH challenge; old challenge IDs and wrong answer counts are rejected. In this mode, operational commands require a ready session and return `SESSION_AUTH_REQUIRED` if none is available. Replies supplied through an agent conversation and CLI arguments can appear in conversation and tool records.
 
 ### Optional persistent SSH sessions
 
@@ -139,7 +155,7 @@ slurm-agent list
 slurm-agent session close
 ```
 
-`session open` starts an owner-only local worker that holds the verified SSH connection. Repeating `session open` for the same SSH/SFTP connection identity is idempotent and returns `reused: true`. Ordinary commands automatically prefer a healthy open session; when no session is open, they continue to use a one-shot connection without requiring a different flag or environment mode. After `session close`, commands return to one-shot behavior.
+`session open` starts an owner-only local worker that holds the verified SSH connection. Repeating `session open` for the same SSH/SFTP connection identity is idempotent and returns `reused: true`. Ordinary commands automatically prefer a healthy open session. Automatic authentication modes use a one-shot connection when no session is open; manual keyboard-interactive mode requires an open, ready session.
 
 The session identity is derived from the configured host, port, user, authentication mode, and host-verification settings. It never contains the password, private-key contents, or an OTP. If a separately configured SFTP endpoint exists, one logical session owns both the command SSH connection and the transfer connection, and `session open` authenticates both before reporting `ready`.
 
@@ -153,9 +169,7 @@ export SLURM_SSH_SESSION_DIR=/run/user/$(id -u)/slurm-agent
 
 `SLURM_SSH_SESSION_DIR` must be an absolute, owner-only local directory; its default is an owner-specific directory below the operating system temporary directory. Session sockets and metadata are owner-only, and live SSH state is never written to disk. A worker restart, host restart, server disconnect, idle expiry, or maximum-lifetime expiry ends the session. If a session is already unavailable before a command is dispatched, the command safely falls back to the normal one-shot connection. If connectivity is lost after dispatch, the command returns `SESSION_LOST` and is not automatically retried, preventing duplicate mutations such as submit or cancel.
 
-Dynamic OTP entry remains unsupported in this version. The persistent worker and session lifecycle are the foundation for adding an `otp_required` authentication state without reconnecting.
-
-Do not put the password in command-line arguments or agent-generated input. `SLURM_SSH_KNOWN_HOSTS` must contain a plain hostname entry (or `[host]:port` for a non-default port). Hashed hostnames are not parsed. As an alternative, set `SLURM_SSH_HOST_FINGERPRINT` to a pinned `SHA256:...` host-key fingerprint. One of these verification methods remains mandatory for either authentication method; insecure host-key checking is not available. A separate SFTP endpoint is checked against `SLURM_SFTP_KNOWN_HOSTS` (which defaults to the SSH known-hosts file) or `SLURM_SFTP_HOST_FINGERPRINT`. An SSH fingerprint is inherited only when SSH and SFTP use the same host and port.
+`SLURM_SSH_KNOWN_HOSTS` must contain a plain hostname entry (or `[host]:port` for a non-default port). Hashed hostnames are not parsed. As an alternative, set `SLURM_SSH_HOST_FINGERPRINT` to a pinned `SHA256:...` host-key fingerprint. One of these verification methods remains mandatory for every authentication mode; insecure host-key checking is not available. A separate SFTP endpoint is checked against `SLURM_SFTP_KNOWN_HOSTS` (which defaults to the SSH known-hosts file) or `SLURM_SFTP_HOST_FINGERPRINT`. An SSH fingerprint is inherited only when SSH and SFTP use the same host and port.
 
 Copy [examples/slurm-agent-policy.example.yaml](examples/slurm-agent-policy.example.yaml) to the protected `SLURM_POLICY_PATH` location and adjust its partition, resource limits, and optional aliases. Unknown policy keys fail closed.
 

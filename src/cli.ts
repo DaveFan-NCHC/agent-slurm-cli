@@ -39,7 +39,7 @@ import {
 } from "./policy/validator.js";
 import { SlurmClient } from "./slurm/client.js";
 import { PreferredRemoteExecutor } from "./session/client.js";
-import { closeSession, inspectSession, openSession } from "./session/manager.js";
+import { answerSession, closeSession, inspectSession, openSession } from "./session/manager.js";
 import { runSessionWorker } from "./session/worker.js";
 import type { RemoteExecutor } from "./transport/types.js";
 
@@ -48,6 +48,7 @@ const HELP = `slurm-agent ${VERSION}
 
 Usage:
   slurm-agent session open|status|close
+  slurm-agent session answer CHALLENGE_ID --response TEXT [--response TEXT ...]
   slurm-agent submit [options] SCRIPT [SCRIPT_ARGS...]
   slurm-agent policy
   slurm-agent cluster-info
@@ -158,7 +159,7 @@ function parseArgs(argv: string[]): Parsed {
     const key = rawKey === "memory" ? "mem" : rawKey;
     const value = equals >= 0 ? token.slice(equals + 1) : argv[++index];
     if (!key || value === undefined || (equals < 0 && value.startsWith("--"))) throw invalid(`Option --${key} requires a value.`);
-    if (key === "input" || key === "artifact-input" || key === "module") {
+    if (key === "input" || key === "artifact-input" || key === "module" || key === "response") {
       repeatedOptions.set(key, [...(repeatedOptions.get(key) ?? []), value]);
       continue;
     }
@@ -209,9 +210,14 @@ function prevalidateShape(parsed: Parsed): void {
       enforceShape(parsed, [], 0);
       break;
     case "session":
-      enforceShape(parsed, [], 1);
-      if (!["open", "status", "close"].includes(parsed.positionals[0]!)) {
-        throw invalid("session action must be open, status, or close.");
+      if (parsed.positionals[0] === "answer") {
+        enforceShape(parsed, ["response"], 2);
+        if (!parsed.repeatedOptions.has("response")) throw invalid("session answer requires --response.");
+      } else {
+        enforceShape(parsed, [], 1);
+      }
+      if (!["open", "status", "close", "answer"].includes(parsed.positionals[0]!)) {
+        throw invalid("session action must be open, status, close, or answer.");
       }
       break;
     case "discover":
@@ -455,7 +461,9 @@ export async function main(
         ? await openSession(config.ssh, fileURLToPath(import.meta.url), env)
         : operation === "status"
           ? await inspectSession(config.ssh)
-          : await closeSession(config.ssh);
+          : operation === "answer"
+            ? await answerSession(config.ssh, parsed.positionals[1]!, parsed.repeatedOptions.get("response")!)
+            : await closeSession(config.ssh);
       audit.write({
         action: `session.${operation}`,
         ssh_user: config.ssh.user,

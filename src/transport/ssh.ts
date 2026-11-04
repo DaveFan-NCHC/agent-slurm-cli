@@ -14,6 +14,7 @@ import {
 const ARTIFACT_BUNDLE_SCRIPT = String.raw`set -uo pipefail; set -C; umask 077; cd -- "$1" || exit 74; if [ -n "$5" ]; then start="./$5"; [ -d "$start" ] && [ ! -L "$start" ] || exit 75; else start=.; fi; { if [ -n "$5" ]; then find . -xdev -regextype posix-extended -type f -path "./$5/*" -regex './[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*' -printf '%P\0'; else find . -xdev -regextype posix-extended -type f -regex './[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*' -printf '%P\0'; fi; } | tar --create --gzip --file=- --null --verbatim-files-from --no-recursion --files-from=- | head --bytes="$4" > "$2"; bundle_status=$?; bundle_bytes=$(wc -c < "$2") || exit 74; if [ "$bundle_bytes" -gt "$3" ]; then exit 73; fi; exit "$bundle_status"`;
 
 const SAFE_BUNDLE_PREFIX = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)*$/;
+const MAX_AUTH_CHALLENGE_BYTES = 64 * 1024;
 
 export function renderArtifactBundleCommand(
   remoteDirectory: string,
@@ -85,16 +86,33 @@ function appendLimited(chunks: Buffer[], chunk: Buffer, state: { size: number; t
   state.size += accepted.length;
 }
 
+export interface SshAuthChallenge {
+  endpoint: "ssh" | "sftp";
+  host: string;
+  port: number;
+  user: string;
+  banners: string[];
+  name: string;
+  instructions: string;
+  prompts: Array<{ prompt: string; echo?: boolean }>;
+}
+
+export type SshAuthChallengeHandler = (challenge: SshAuthChallenge) => Promise<string[]>;
+
 export class SshExecutor implements RemoteExecutor {
   private readonly commandConnection: { client?: Client; connecting?: Promise<Client> } = {};
   private readonly transferConnection: { client?: Client; connecting?: Promise<Client> } = {};
   private reconnectAllowed = true;
 
-  constructor(private readonly config: SshConfig) {}
+  constructor(
+    private readonly config: SshConfig,
+    private readonly onAuthChallenge?: SshAuthChallengeHandler,
+  ) {}
 
   private connect(
     config: SshConnectionConfig,
     state: { client?: Client; connecting?: Promise<Client> },
+    endpoint: "ssh" | "sftp",
   ): Promise<Client> {
     if (state.client) return Promise.resolve(state.client);
     if (state.connecting) return state.connecting;
@@ -113,6 +131,8 @@ export class SshExecutor implements RemoteExecutor {
       let primaryAttempted = false;
       let pushAttempted = false;
       let passwordPromptAnswered = false;
+      const banners: string[] = [];
+      let bannerBytes = 0;
       let verifier: (key: Buffer) => boolean;
       try { verifier = makeHostVerifier(config); } catch (error) { reject(error); return; }
       const finishReject = (error: AgentError): void => {
@@ -145,12 +165,27 @@ export class SshExecutor implements RemoteExecutor {
         state.client = client;
         resolve(client);
       });
+      if (config.authentication.type === "keyboard-interactive-manual") {
+        client.on("banner", (message) => {
+          bannerBytes += Buffer.byteLength(message);
+          if (bannerBytes > MAX_AUTH_CHALLENGE_BYTES) {
+            finishReject(new AgentError(
+              "SSH_AUTH_FAILED", "SSH authentication banner exceeded its size limit.", ExitCode.SshFailure,
+            ));
+            return;
+          }
+          banners.push(message);
+        });
+      }
       client.on("error", (cause: Error & { level?: string }) => {
         if (settled) return;
-        if (config.pushAuthentication && cause.level === "client-timeout") {
+        if ((config.pushAuthentication || config.authentication.type === "keyboard-interactive-manual")
+            && cause.level === "client-timeout") {
           finishReject(new AgentError(
             "SSH_AUTH_FAILED",
-            "SSH push approval timed out or was not completed.",
+            config.authentication.type === "keyboard-interactive-manual"
+              ? "SSH interactive authentication timed out or was not completed."
+              : "SSH push approval timed out or was not completed.",
             ExitCode.SshFailure,
           ));
           return;
@@ -168,7 +203,43 @@ export class SshExecutor implements RemoteExecutor {
           ExitCode.SshFailure,
         ));
       });
-      if (config.pushAuthentication || config.authentication.type === "keyboard-interactive-password") {
+      if (config.authentication.type === "keyboard-interactive-manual") {
+        client.on("keyboard-interactive", (name, instructions, _lang, prompts, finish) => {
+          if (settled) return;
+          if (!this.onAuthChallenge) {
+            finishReject(new AgentError(
+              "SESSION_AUTH_REQUIRED", "Open a persistent SSH session before using manual authentication.", ExitCode.SshFailure,
+            ));
+            return;
+          }
+          const challenge: SshAuthChallenge = {
+            endpoint, host: config.host, port: config.port, user: config.user,
+            banners: banners.splice(0), name, instructions,
+            prompts: prompts.map(({ prompt, echo }) => ({ prompt, echo })),
+          };
+          bannerBytes = 0;
+          if (Buffer.byteLength(JSON.stringify(challenge)) > MAX_AUTH_CHALLENGE_BYTES) {
+            finishReject(new AgentError(
+              "SSH_AUTH_FAILED", "SSH authentication challenge exceeded its size limit.", ExitCode.SshFailure,
+            ));
+            return;
+          }
+          void this.onAuthChallenge(challenge).then((answers) => {
+            if (settled) return;
+            if (answers.length !== prompts.length) {
+              finishReject(new AgentError(
+                "SSH_AUTH_FAILED", "SSH authentication answer count did not match the prompt count.", ExitCode.SshFailure,
+              ));
+              return;
+            }
+            finish(answers);
+          }).catch((cause: unknown) => {
+            finishReject(cause instanceof AgentError ? cause : new AgentError(
+              "SSH_AUTH_FAILED", "SSH authentication challenge could not be answered.", ExitCode.SshFailure,
+            ));
+          });
+        });
+      } else if (config.pushAuthentication || config.authentication.type === "keyboard-interactive-password") {
         client.on("keyboard-interactive", (_name, _instructions, _lang, prompts, finish) => {
           if (config.authentication.type === "keyboard-interactive-password"
               && !passwordPromptAnswered && prompts.length === 1 && prompts[0]?.echo === false) {
@@ -193,7 +264,8 @@ export class SshExecutor implements RemoteExecutor {
         ? "publickey"
         : config.authentication.type === "password" ? "password" : "keyboard-interactive";
       const explicitAuthentication = config.pushAuthentication
-        || config.authentication.type === "keyboard-interactive-password";
+        || config.authentication.type === "keyboard-interactive-password"
+        || config.authentication.type === "keyboard-interactive-manual";
       const authHandler: ConnectConfig["authHandler"] = explicitAuthentication
         ? (methodsLeft, partialSuccess, next) => {
             if (!primaryAttempted) {
@@ -227,12 +299,12 @@ export class SshExecutor implements RemoteExecutor {
   }
 
   private connectForCommands(): Promise<Client> {
-    return this.connect(this.config, this.commandConnection);
+    return this.connect(this.config, this.commandConnection, "ssh");
   }
 
   private connectForTransfer(): Promise<Client> {
     return this.config.sftp
-      ? this.connect(this.config.sftp, this.transferConnection)
+      ? this.connect(this.config.sftp, this.transferConnection, "sftp")
       : this.connectForCommands();
   }
 

@@ -103,6 +103,20 @@ describe("SSH authentication configuration", () => {
     });
   });
 
+  it("accepts manual keyboard-interactive authentication without stored credentials", () => {
+    const config = loadConfig(environment({
+      SLURM_SSH_KEY_PATH: undefined,
+      SLURM_SSH_AUTH_MODE: "keyboard-interactive-manual",
+    }));
+    expect(config.ssh.authentication).toEqual({ type: "keyboard-interactive-manual" });
+    expect(config.ssh.readyTimeoutMs).toBe(600000);
+  });
+
+  it("rejects a manual mode combined with automatic credentials", () => {
+    expect(() => loadConfig(environment({ SLURM_SSH_AUTH_MODE: "keyboard-interactive-manual" })))
+      .toThrowError(/cannot be combined/);
+  });
+
   it("rejects an unknown password authentication method", () => {
     expect(() => loadConfig(environment({
       SLURM_SSH_KEY_PATH: undefined,

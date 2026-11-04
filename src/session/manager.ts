@@ -52,6 +52,7 @@ export async function openSession(
         paths.socket, metadata.token, { method: "ping" }, undefined, 1500,
       ) as SessionStatus;
       if (current.state === "ready") return { ...current, reused: true };
+      if (current.state === "auth_required") return { ...current, reused: true };
       if (current.state === "connecting") {
         const opened = await requestSession(
           paths.socket,
@@ -110,6 +111,23 @@ export async function inspectSession(config: SshConfig): Promise<Record<string, 
   ensureSessionDirectory(config.sessionDirectory);
   const status = await statusFor(config);
   return status ? { ...status } : { state: "not_open" };
+}
+
+export async function answerSession(
+  config: SshConfig,
+  challengeId: string,
+  answers: string[],
+): Promise<SessionStatus> {
+  const paths = sessionPaths(config);
+  const metadata = readSessionMetadata(paths.metadata);
+  if (!metadata) throw new AgentError(
+    "SESSION_AUTH_REQUIRED", "No SSH session is waiting for authentication.", ExitCode.SshFailure,
+  );
+  return await requestSession(
+    paths.socket, metadata.token,
+    { method: "answer", challengeId, answers },
+    undefined, 5000,
+  ) as SessionStatus;
 }
 
 export async function closeSession(config: SshConfig): Promise<Record<string, unknown>> {
