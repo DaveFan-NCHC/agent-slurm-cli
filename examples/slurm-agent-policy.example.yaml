@@ -1,6 +1,6 @@
 # Copy this file to a protected location and set SLURM_POLICY_PATH to it.
 allowed_partitions:
-  - slurm-test
+  - dev
 max_nodes: 2
 max_ntasks: 16
 max_ntasks_per_node: 8

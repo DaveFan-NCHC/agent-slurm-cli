@@ -88,6 +88,8 @@ export SLURM_SFTP_KNOWN_HOSTS=/etc/slurm-agent/known_hosts
 
 For Nano4, use `nano4.nchc.org.tw:22` for `SLURM_SSH_*` and `nano4.nchc.org.tw:2222` for `SLURM_SFTP_*`. Both endpoints must expose the configured `/home` or `/work` path. The known-hosts file must contain entries for both `nano4.nchc.org.tw` and `[nano4.nchc.org.tw]:2222`.
 
+For a step-by-step Nano4 setup with manual SSH/SFTP verification, OpenClaw skill installation, `.env`, connection testing, and policy planning from discovery, see [examples/nano4-setup.md](examples/nano4-setup.md) and its [`.env` template](examples/nano4.env.example).
+
 ### Supported SSH authentication scenarios
 
 | Scenario | Expected server flow | Required authentication configuration |
