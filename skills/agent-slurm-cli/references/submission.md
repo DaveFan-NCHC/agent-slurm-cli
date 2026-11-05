@@ -23,6 +23,14 @@ Stage bounded regular files with repeatable `--input` options before the script 
 slurm-agent submit ... --input config/run.yaml --input src/model.py jobs/train.sh
 ```
 
+Stage a directory recursively with repeatable `--input-dir` options, which can be combined with `--input`:
+
+```bash
+slurm-agent submit ... --input-dir data --input config/run.yaml jobs/train.sh
+```
+
+Place `--input-dir` before the script path. The files retain their workspace-relative paths, such as `$SLURM_AGENT_INPUT_DIR/data/nested/sample.bin`. Empty directories are not staged, and a directory with no regular files is rejected. Every expanded file shares the `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes` limits with single-file and artifact inputs. Overlapping paths, symlinks, hard links, special files, and unsafe path names are rejected. Directory traversal is bounded.
+
 Inputs must be safe relative paths below `SLURM_LOCAL_JOB_WORKSPACE`; never use absolute paths, traversal, symlinks, hard links, or special files. The payload reads `SLURM_AGENT_INPUT_DIR`. Apptainer receives `/inputs` read-only, while host/venv inputs are not protected from modification by the payload. Arrays share one bundle. Use the returned count/bytes/manifest hash for reporting; do not print input contents. If staging fails, do not retry `sbatch` manually or use another transfer mechanism.
 
 Submit an array only with bounded indexes and explicit concurrency when policy requires it:

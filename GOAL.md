@@ -281,6 +281,8 @@ slurm-agent submit [resources] \
 
 第一版採 repeatable `--input`，保留安全 relative path，不提供 caller-defined destination 或 archive 解壓縮。
 
+後續新增 repeatable `--input-dir`，遞迴展開資料夾內的 regular files，沿用相同的安全路徑與 policy limits，並保留 workspace-relative path。
+
 ### 6.2 路徑與 runtime contract
 
 - 每個 input 都必須位於 `SLURM_LOCAL_JOB_WORKSPACE` 下。

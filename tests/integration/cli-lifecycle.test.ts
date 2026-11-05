@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SshTestCluster } from "./support/ssh-test-cluster.js";
@@ -21,18 +21,23 @@ describe("CLI lifecycle over SSH", () => {
   });
 
   it("submits files over SFTP and exercises status, logs, and cancel", () => {
+    mkdirSync(join(cluster.localWorkspace, "data", "nested"), { recursive: true });
+    writeFileSync(join(cluster.localWorkspace, "data", "nested", "sample.bin"), Buffer.from([0, 1, 2]));
     const submitted = cluster.run([
       "submit", "-p", "test", "-A", "research", "--qos", "normal",
+      "--input-dir", "data",
       "jobs/integration.sh", "--literal", "argument",
     ]);
     expect(submitted.status, submitted.stderr).toBe(0);
-    expect(submitted.json).toMatchObject({ ok: true, job_id: "12345" });
+    expect(submitted.json).toMatchObject({ ok: true, job_id: "12345", inputs: { files: 1, bytes: 3 } });
 
     const submissions = join(cluster.workspace, ".slurm-agent", "submissions");
     const submission = readdirSync(submissions)[0];
     expect(submission).toBeDefined();
     expect(readFileSync(join(submissions, submission!, "payload"), "utf8"))
       .toContain("echo integration");
+    expect(readFileSync(join(submissions, submission!, "inputs", "data", "nested", "sample.bin")))
+      .toEqual(Buffer.from([0, 1, 2]));
     expect(existsSync(join(submissions, submission!, "runner"))).toBe(true);
 
     const status = cluster.run(["status", "12345"]);

@@ -12,9 +12,12 @@ describe("CLI submission boundary", () => {
       mkdirSync(join(root, "jobs"));
       mkdirSync(join(root, "config"));
       mkdirSync(join(root, "src"));
+      mkdirSync(join(root, "data", "nested"), { recursive: true });
       writeFileSync(join(root, "jobs", "train.sh"), "#!/bin/sh\necho train\n");
       writeFileSync(join(root, "config", "run.yaml"), "x: 1\n");
       writeFileSync(join(root, "src", "model.py"), "model\n");
+      writeFileSync(join(root, "data", "part-a.bin"), "a");
+      writeFileSync(join(root, "data", "nested", "part-b.bin"), "b");
       writeFileSync(join(root, "key"), "test-key");
       writeFileSync(join(root, "known_hosts"), "host ssh-ed25519 AAAA\n");
       writeFileSync(join(root, "policy.yaml"), `
@@ -87,7 +90,7 @@ require_apptainer_for_generated_scripts: false
           "-A", "research", "--qos", "standard", "-C", "modern", "-w", "gpu-a",
           "-x", "maintenance", "--reservation", "workshop",
           "--array", "0-3%2", "-t", "00:10:00",
-          "--input", "config/run.yaml", "--input=src/model.py", "jobs/train.sh", "--epochs", "2"],
+          "--input", "config/run.yaml", "--input=src/model.py", "--input-dir=data", "jobs/train.sh", "--epochs", "2"],
         {
           SLURM_SSH_HOST: "host", SLURM_SSH_USER: "alice", SLURM_SSH_KEY_PATH: join(root, "key"),
           SLURM_SSH_KNOWN_HOSTS: join(root, "known_hosts"), SLURM_REMOTE_WORKSPACE: "/work",
@@ -100,7 +103,7 @@ require_apptainer_for_generated_scripts: false
       expect(code).toBe(0);
       expect(JSON.parse(stdout.value)).toMatchObject({
         ok: true, job_id: "12345", array: { spec: "0-3%2", task_count: 4, concurrency: 2 },
-        launcher: { mode: "single" }, inputs: { files: 2, bytes: 11 },
+        launcher: { mode: "single" }, inputs: { files: 4, bytes: 13 },
       });
       expect(remote.commands.at(-1)?.args.slice(-2)).toEqual(["--epochs", "2"]);
       expect(remote.commands.at(-1)?.args).toContain("--ntasks-per-node=1");
@@ -114,9 +117,15 @@ require_apptainer_for_generated_scripts: false
       expect(remote.commands.at(-1)?.args).toContain("--exclude=gpu[03,07-09]");
       expect(remote.commands.at(-1)?.args).toContain("--reservation=ws2026");
       expect(remote.commands.at(-1)?.args).toContain("--output=/work/.slurm-agent/logs/%A_%a.out");
-      expect(remote.uploads).toHaveLength(5);
+      expect(remote.uploads).toHaveLength(7);
       expect(remote.uploads.map((upload) => upload.label)).toEqual([
-        "payload", "input", "input", "manifest", "runner",
+        "payload", "input", "input", "input", "input", "manifest", "runner",
+      ]);
+      expect(remote.uploads.filter((upload) => upload.label === "input").map((upload) => upload.remotePath)).toEqual([
+        expect.stringContaining("/inputs/config/run.yaml"),
+        expect.stringContaining("/inputs/data/nested/part-b.bin"),
+        expect.stringContaining("/inputs/data/part-a.bin"),
+        expect.stringContaining("/inputs/src/model.py"),
       ]);
 
       const moduleRemote = new QueryExecutor([

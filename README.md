@@ -295,6 +295,17 @@ slurm-agent submit -p slurm-test \
   jobs/train.sh
 ```
 
+Use repeatable `--input-dir` to stage every regular file in a directory recursively. It can be combined with `--input` and must also appear before the script path:
+
+```bash
+slurm-agent submit -p slurm-test \
+  --input-dir data \
+  --input config/run.yaml \
+  jobs/train.sh
+```
+
+For example, `data/nested/sample.bin` is available at `$SLURM_AGENT_INPUT_DIR/data/nested/sample.bin`. Empty directories are not staged; a directory with no files is rejected. File names must use safe workspace-relative POSIX path segments, and symbolic links, hard links, and special files are rejected. Expanded files count toward the same `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes` policy limits. Directory scans are also bounded to avoid unbounded traversal.
+
 Inputs keep their safe workspace-relative paths below a generated submission `inputs/` directory. The payload reads its input root from `SLURM_AGENT_INPUT_DIR`; Apptainer sees it as read-only `/inputs`. Host and virtualenv runtimes receive the job-specific remote directory, but those modes are not sandboxes: because the payload runs as the same Unix identity, it can modify staged files. Arrays share one staged input bundle. The response and audit event contain only file count, total bytes, and a deterministic manifest SHA-256, not file contents. A failed upload never reaches `sbatch`; an incomplete random staging directory is unusable and may later be removed by the operator's retention policy.
 
 Reuse an owned upstream job artifact without exposing the remote workspace layout by combining a dependency with a repeatable artifact input reference:

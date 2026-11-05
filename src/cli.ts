@@ -102,6 +102,7 @@ Submit options:
   --venv ALIAS
   --module ALIAS         repeatable policy-defined environment module
   --input PATH          repeatable workspace-relative staged input
+  --input-dir PATH      repeatable workspace-relative input directory
   --artifact-input REF  repeatable JOB_ID:SOURCE_PATH[:DESTINATION_PATH]
   --launcher single|srun
   --mpi MODE            policy-approved srun MPI mode
@@ -159,7 +160,7 @@ function parseArgs(argv: string[]): Parsed {
     const key = rawKey === "memory" ? "mem" : rawKey;
     const value = equals >= 0 ? token.slice(equals + 1) : argv[++index];
     if (!key || value === undefined || (equals < 0 && value.startsWith("--"))) throw invalid(`Option --${key} requires a value.`);
-    if (key === "input" || key === "artifact-input" || key === "module" || key === "response") {
+    if (key === "input" || key === "input-dir" || key === "artifact-input" || key === "module" || key === "response") {
       repeatedOptions.set(key, [...(repeatedOptions.get(key) ?? []), value]);
       continue;
     }
@@ -179,7 +180,7 @@ const submitOptions = [
 function enforceSubmitShape(parsed: Parsed): void {
   const unknown = [...parsed.options.keys()].filter((key) => !submitOptions.includes(key));
   const unknownRepeated = [...parsed.repeatedOptions.keys()]
-    .filter((key) => key !== "input" && key !== "artifact-input" && key !== "module");
+    .filter((key) => key !== "input" && key !== "input-dir" && key !== "artifact-input" && key !== "module");
   if (unknown.length || unknownRepeated.length) {
     throw invalid(`Unknown option(s): ${[...unknown, ...unknownRepeated].map((key) => `--${key}`).join(", ")}.`);
   }
@@ -620,6 +621,7 @@ export async function main(
         const preparedScript = prepareLocalScript(config.localJobWorkspace, submitOptions.script, policy);
         const preparedInputs = prepareInputBundle(
           config.localJobWorkspace, parsed.repeatedOptions.get("input") ?? [], policy,
+          parsed.repeatedOptions.get("input-dir") ?? [],
         );
         if (preparedInputs.files.length > 0) {
           auditResources.inputs = {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { constants, closeSync, fstatSync, lstatSync, opendirSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { AgentError, ExitCode } from "../errors/errors.js";
 import { isContained, resolveWorkspacePath } from "./path.js";
@@ -93,19 +93,84 @@ function prepareInput(workspaceReal: string, relativePath: string, policy: Polic
   }
 }
 
+function inputDirectoryFiles(workspaceReal: string, relativePath: string, maxFiles: number): string[] {
+  const files: string[] = [];
+  const maxEntries = Math.max(1024, maxFiles * 8);
+  let entries = 0;
+
+  function walk(directory: string): void {
+    let candidate = workspaceReal;
+    for (const segment of directory.split("/")) {
+      candidate = join(candidate, segment);
+      if (lstatSync(candidate).isSymbolicLink()) {
+        throw new AgentError("LOCAL_PATH_NOT_ALLOWED", "Input paths may not contain symbolic links.", ExitCode.PolicyDenied);
+      }
+    }
+    if (!lstatSync(candidate).isDirectory()) {
+      throw new AgentError("INPUT_INVALID", "Each --input-dir path must be a directory.", ExitCode.InvalidArguments);
+    }
+    if (!isContained(workspaceReal, realpathSync(candidate))) {
+      throw new AgentError("LOCAL_PATH_NOT_ALLOWED", "Input resolves outside SLURM_LOCAL_JOB_WORKSPACE.", ExitCode.PolicyDenied);
+    }
+
+    const handle = opendirSync(candidate);
+    try {
+      let entry;
+      while ((entry = handle.readSync()) !== null) {
+        entries += 1;
+        if (entries > maxEntries) {
+          throw new AgentError("INPUT_BUNDLE_TOO_LARGE", "Input directory contains too many entries.", ExitCode.PolicyDenied);
+        }
+        const child = localInputPath(`${directory}/${entry.name}`);
+        const stats = lstatSync(join(candidate, entry.name));
+        if (stats.isSymbolicLink()) {
+          throw new AgentError("LOCAL_PATH_NOT_ALLOWED", "Input paths may not contain symbolic links.", ExitCode.PolicyDenied);
+        }
+        if (stats.isDirectory()) {
+          walk(child);
+        } else if (stats.isFile()) {
+          files.push(child);
+          if (files.length > maxFiles) {
+            throw new AgentError("INPUT_BUNDLE_TOO_LARGE", `Input count exceeds policy maximum ${maxFiles}.`, ExitCode.PolicyDenied);
+          }
+        } else {
+          throw new AgentError("INPUT_INVALID", "Input directories may contain only regular files and directories.", ExitCode.InvalidArguments);
+        }
+      }
+    } finally {
+      handle.closeSync();
+    }
+  }
+
+  try {
+    walk(relativePath);
+  } catch (cause) {
+    if (cause instanceof AgentError) throw cause;
+    if ((cause as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new AgentError("INPUT_NOT_FOUND", "An input directory or file was not found.", ExitCode.NotFound);
+    }
+    throw new AgentError("LOCAL_PATH_NOT_ALLOWED", `Unable to read input directory: ${(cause as Error).message}`, ExitCode.General);
+  }
+  if (files.length === 0) {
+    throw new AgentError("INPUT_INVALID", "Input directories must contain at least one regular file.", ExitCode.InvalidArguments);
+  }
+  return files;
+}
+
 export function prepareInputBundle(
   localWorkspace: string | undefined,
   inputPaths: string[],
   policy: Policy,
+  inputDirectoryPaths: string[] = [],
 ): PreparedInputBundle {
-  if (inputPaths.length > policy.maxInputFiles) {
+  if (inputPaths.length + inputDirectoryPaths.length > policy.maxInputFiles) {
     throw new AgentError(
       "INPUT_BUNDLE_TOO_LARGE",
       `Input count exceeds policy maximum ${policy.maxInputFiles}.`,
       ExitCode.PolicyDenied,
     );
   }
-  if (inputPaths.length > 0 && (!localWorkspace || !isAbsolute(localWorkspace))) {
+  if (inputPaths.length + inputDirectoryPaths.length > 0 && (!localWorkspace || !isAbsolute(localWorkspace))) {
     throw new AgentError(
       "CONFIGURATION_ERROR",
       "SLURM_LOCAL_JOB_WORKSPACE must be configured as an absolute path when inputs are used.",
@@ -113,7 +178,7 @@ export function prepareInputBundle(
     );
   }
   let workspaceReal = localWorkspace;
-  if (inputPaths.length > 0) {
+  if (inputPaths.length + inputDirectoryPaths.length > 0) {
     try { workspaceReal = realpathSync(localWorkspace!); }
     catch (cause) {
       throw new AgentError(
@@ -124,6 +189,16 @@ export function prepareInputBundle(
     }
   }
   const relativePaths = inputPaths.map(localInputPath);
+  for (const directory of inputDirectoryPaths.map(localInputPath)) {
+    relativePaths.push(...inputDirectoryFiles(workspaceReal!, directory, policy.maxInputFiles - relativePaths.length));
+  }
+  if (relativePaths.length > policy.maxInputFiles) {
+    throw new AgentError(
+      "INPUT_BUNDLE_TOO_LARGE",
+      `Input count exceeds policy maximum ${policy.maxInputFiles}.`,
+      ExitCode.PolicyDenied,
+    );
+  }
   if (new Set(relativePaths).size !== relativePaths.length) {
     throw new AgentError("INPUT_INVALID", "Input destinations must be unique.", ExitCode.InvalidArguments);
   }

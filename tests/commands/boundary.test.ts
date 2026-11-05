@@ -26,6 +26,7 @@ describe("CLI argument and discovery boundary", () => {
     expect(stdout.value).toContain("slurm-agent artifact JOB_ID --path RELATIVE_PATH [--force]");
     expect(stdout.value).toContain("slurm-agent artifacts JOB_ID [--download [--prefix RELATIVE_DIRECTORY] [--force]]");
     expect(stdout.value).toContain("--artifact-input REF");
+    expect(stdout.value).toContain("--input-dir PATH");
     expect(stdout.value).not.toContain("slurm-agent artifact-bundle");
   });
   it("rejects an unknown session action before loading credentials", async () => {
@@ -59,6 +60,7 @@ describe("CLI argument and discovery boundary", () => {
     ["signal", "1", "--signal", "TERM", "--scope", "children"],
     ["submit", "--partition", "p", "--exclusive=false", "jobs/a.sh"],
     ["list", "--input", "data.bin"],
+    ["list", "--input-dir", "data"],
     ["discover", "unknown"],
     ["discover", "cluster", "extra"],
   ])("rejects unexpected command options before loading credentials", async (...argv) => {

@@ -41,6 +41,58 @@ describe("submission input bundles", () => {
     });
   });
 
+  it("expands input directories recursively and preserves workspace-relative paths", () => {
+    mkdirSync(join(workspace, "src", "nested"));
+    writeFileSync(join(workspace, "src", "model.py"), "model");
+    writeFileSync(join(workspace, "src", "nested", "weights.bin"), Buffer.from([0, 1]));
+    writeFileSync(join(workspace, "config", "run.bin"), Buffer.from([2]));
+    const bundle = prepareInputBundle(workspace, ["config/run.bin"], policy, ["src"]);
+    const explicit = prepareInputBundle(workspace, ["src/nested/weights.bin", "config/run.bin", "src/model.py"], policy);
+
+    expect(bundle.files.map((file) => file.relativePath)).toEqual([
+      "config/run.bin", "src/model.py", "src/nested/weights.bin",
+    ]);
+    expect(bundle.manifestSha256).toBe(explicit.manifestSha256);
+    expect(bundle.totalBytes).toBe(8);
+  });
+
+  it("rejects unsafe, empty, and overlapping input directories", () => {
+    writeFileSync(join(workspace, "src", "model.py"), "model");
+    expect(() => prepareInputBundle(workspace, [], policy, ["../src"]))
+      .toThrowError(expect.objectContaining({ code: "LOCAL_PATH_NOT_ALLOWED" }));
+    expect(() => prepareInputBundle(workspace, [], policy, ["src/model.py"]))
+      .toThrowError(expect.objectContaining({ code: "INPUT_INVALID" }));
+    expect(() => prepareInputBundle(workspace, [], policy, ["config"]))
+      .toThrowError(expect.objectContaining({ code: "INPUT_INVALID" }));
+    expect(() => prepareInputBundle(workspace, [], policy, ["missing"]))
+      .toThrowError(expect.objectContaining({ code: "INPUT_NOT_FOUND" }));
+    expect(() => prepareInputBundle(workspace, ["src/model.py"], policy, ["src"]))
+      .toThrowError(expect.objectContaining({ code: "INPUT_INVALID" }));
+    expect(() => prepareInputBundle(workspace, [], policy, ["src", "src"]))
+      .toThrowError(expect.objectContaining({ code: "INPUT_INVALID" }));
+  });
+
+  it("rejects symlinks within input directories and enforces the expanded file count", () => {
+    mkdirSync(join(workspace, "src", "nested"));
+    writeFileSync(join(workspace, "src", "model.py"), "model");
+    symlinkSync("src", join(workspace, "linked-src"));
+    expect(() => prepareInputBundle(workspace, [], policy, ["linked-src"]))
+      .toThrowError(expect.objectContaining({ code: "LOCAL_PATH_NOT_ALLOWED" }));
+    symlinkSync("model.py", join(workspace, "src", "link.py"));
+    expect(() => prepareInputBundle(workspace, [], policy, ["src"]))
+      .toThrowError(expect.objectContaining({ code: "LOCAL_PATH_NOT_ALLOWED" }));
+    rmSync(join(workspace, "src", "link.py"));
+    symlinkSync("nested", join(workspace, "src", "linked"));
+    expect(() => prepareInputBundle(workspace, [], policy, ["src"]))
+      .toThrowError(expect.objectContaining({ code: "LOCAL_PATH_NOT_ALLOWED" }));
+    rmSync(join(workspace, "src", "linked"));
+    writeFileSync(join(workspace, "src", "a"), "a");
+    writeFileSync(join(workspace, "src", "b"), "b");
+    writeFileSync(join(workspace, "src", "c"), "c");
+    expect(() => prepareInputBundle(workspace, [], policy, ["src"]))
+      .toThrowError(expect.objectContaining({ code: "INPUT_BUNDLE_TOO_LARGE" }));
+  });
+
   it.each(["/etc/passwd", "../secret", "src/../secret", "src/a;id"])(
     "rejects unsafe input path %j",
     (path) => expect(() => prepareInputBundle(workspace, [path], policy)).toThrowError(
@@ -86,6 +138,8 @@ describe("submission input bundles", () => {
   it("keeps inputs disabled when policy limits are omitted", () => {
     writeFileSync(join(workspace, "src", "model.py"), "model");
     expect(() => prepareInputBundle(workspace, ["src/model.py"], { ...policy, maxInputFiles: 0 }))
+      .toThrowError(expect.objectContaining({ code: "INPUT_BUNDLE_TOO_LARGE" }));
+    expect(() => prepareInputBundle(workspace, [], { ...policy, maxInputFiles: 0 }, ["src"]))
       .toThrowError(expect.objectContaining({ code: "INPUT_BUNDLE_TOO_LARGE" }));
   });
 });

@@ -1,6 +1,6 @@
 ---
 name: agent-slurm-cli
-description: "Guide initial trusted environment, policy, and runtime setup; discover SSH-visible HPC resources for policy configuration; inspect effective policy and approved environment modules; then operate jobs through the constrained slurm-agent CLI, including staged inputs, single/srun launchers, MPI/GPU placement, arrays, dependencies, queue/history and node inspection, diagnosis, lifecycle controls, logs, and artifact downloads. Use for Slurm Agent setup, policy planning, and job lifecycle requests handled by this project; do not use it for cluster administration or generic SSH access."
+description: "Guide initial trusted environment, policy, and runtime setup; discover SSH-visible HPC resources for policy configuration; inspect effective policy and approved environment modules; then operate jobs through the constrained slurm-agent CLI, including staged file and directory inputs, single/srun launchers, MPI/GPU placement, arrays, dependencies, queue/history and node inspection, diagnosis, lifecycle controls, logs, and artifact downloads. Use for Slurm Agent setup, policy planning, and job lifecycle requests handled by this project; do not use it for cluster administration or generic SSH access."
 ---
 
 # Slurm Agent Operations
@@ -61,7 +61,7 @@ Discovery describes SSH-visible resources but does not grant permission to use t
 
 Required reference: [references/submission.md](references/submission.md)
 
-Read it before every `submit` operation. It defines safe script paths, staged inputs, arrays, dependencies, upstream artifact inputs, scheduler aliases, returned job identifiers, and the stopping rule for ambiguous submissions.
+Read it before every `submit` operation. It defines safe script paths, `--input` files, recursive `--input-dir` directories, arrays, dependencies, upstream artifact inputs, scheduler aliases, returned job identifiers, and the stopping rule for ambiguous submissions.
 
 Also read the following references when applicable:
 
