@@ -14,6 +14,7 @@ Collect these non-secret values from the user or operator:
 - Optional dedicated SFTP hostname, port, user, and verification information when transfers use a different endpoint. It must expose the same remote workspace path.
 - Absolute local paths for generated job scripts, downloaded artifacts, policy, and optional audit log.
 - Remote executable paths for Apptainer, `srun`, and `modulecmd` when cluster defaults are not correct.
+- Optional image and virtualenv discovery directories when these are outside the remote workspace.
 - The intended workload: partitions, accounts or QOS, CPU/memory/time bounds, GPU types and counts, arrays, dependencies, launchers, MPI modes, modules, runtime images or virtualenvs, signals, inputs, logs, and artifact limits.
 
 During setup, do not request private-key content, password values, OTPs, recovery codes, or other credentials. Manual session challenges are handled later through the connection workflow. Do not inspect an existing credential-bearing `.env` merely to summarize it. If secrets are already managed outside the Agent, record only that the required variable is supplied.
@@ -51,6 +52,9 @@ SLURM_POLICY_PATH=<absolute-local-policy-yaml>
 SLURM_REMOTE_APPTAINER_PATH=/usr/bin/apptainer
 SLURM_REMOTE_SRUN_PATH=/usr/bin/srun
 SLURM_REMOTE_MODULECMD_PATH=/usr/bin/modulecmd
+# Optional colon-separated discovery roots; each defaults to SLURM_REMOTE_WORKSPACE.
+# SLURM_DISCOVERY_IMAGE_ROOTS=<image-directory>:<another-image-directory>
+# SLURM_DISCOVERY_VIRTUALENV_ROOTS=<venv-directory>:<conda-envs-directory>
 
 # Configure these only for a distinct transfer endpoint.
 # SLURM_SFTP_HOST=<transfer-host>
@@ -83,6 +87,16 @@ Run module discovery only when the user intends to allow environment modules and
 slurm-agent discover modules
 ```
 
+When preparing MPI, image or Python environment aliases, run the corresponding inventory commands:
+
+```bash
+slurm-agent discover mpi
+slurm-agent discover images
+slurm-agent discover virtualenvs
+```
+
+Image and virtualenv searches default to the remote workspace; use operator-supplied `SLURM_DISCOVERY_IMAGE_ROOTS` and `SLURM_DISCOVERY_VIRTUALENV_ROOTS` for other directories. Preserve the search scope, completeness and warnings. Use only `policy_compatible_modes` as MPI policy candidates, not every reported plugin.
+
 Discovery does not load `SLURM_POLICY_PATH`, so the policy file may still be absent. It does require complete SSH authentication, host verification, remote workspace, and configured runtime executable paths. Preserve warnings from unavailable accounting or reservation data.
 
 Use the structured results together with the user's workload requirements to propose conservative policy YAML:
@@ -105,7 +119,7 @@ The user or HPC operator must install and prepare runtime environments before th
 - Approved modulefiles must be visible through the configured `modulecmd` environment on the relevant nodes.
 - `SLURM_REMOTE_WORKSPACE` must be shared at the same absolute path because the login node and compute nodes both use staged submissions, logs, and artifacts.
 
-`slurm-agent discover runtimes` checks the configured Apptainer, `srun`, and `modulecmd` executables as seen from the login node. `discover modules` lists the live login-node module catalog. Neither command discovers arbitrary image or virtualenv paths, and the CLI cannot prove compute-node mount visibility before a job runs. Keep those items marked as operator-confirmed or unverified; do not bypass the boundary with raw SSH commands.
+`slurm-agent discover runtimes` checks the configured Apptainer, `srun`, and `modulecmd` executables as seen from the login node. `discover modules` lists the live login-node module catalog. `discover images` and `discover virtualenvs` inventory bounded configured roots on the login node; images are filename candidates and environments are identified by markers and executable `bin/python`, without executing their contents. `discover mpi` inventories host plugins and the configured Slurm default. These commands cannot prove compute-node mount visibility, image format/content, installed Python packages or MPI ABI compatibility. Keep those items marked as operator-confirmed or unverified; do not bypass the boundary with raw SSH commands.
 
 ## 5. Check configuration completeness
 
@@ -117,7 +131,7 @@ There is no single `validate-config` command. Check readiness in layers and stop
 4. After the reviewed policy exists, run `slurm-agent policy` to load the policy and inspect its validated effective limits, defaults, allowlists, and aliases.
 5. Run `slurm-agent cluster-info` to confirm policy-allowed partitions are visible. If modules are configured, run `slurm-agent modules` to inspect the approved aliases.
 6. If a distinct SFTP endpoint is configured and the user authorizes the connection check, run `slurm-agent session open` and require `transfer_connection: ready`; this opens both command and transfer connections. If the session was newly created only for this check, close it afterward. Do not close a reused session unless the user requests closure.
-7. Confirm locally that job and artifact directories are ready. Record operator confirmation separately for login-node existence and writability of the remote workspace, policy-mapped images, and virtualenvs, and for their visibility from eligible compute nodes. Discovery does not validate those paths; an authorized submission validates relevant login-node paths and is the only CLI workflow that can exercise them on a compute node.
+7. Confirm locally that job and artifact directories are ready. Record discovery evidence for login-node image/environment candidates separately from operator confirmation of workspace writability, intended runtime contents and compute-node visibility. An authorized submission validates selected login-node paths again and is the CLI workflow that can exercise them on a compute node.
 
 Do not submit a test job unless the user explicitly requests that state-changing check and supplies an approved workload. A successful login-node check cannot establish compute-node runtime visibility.
 

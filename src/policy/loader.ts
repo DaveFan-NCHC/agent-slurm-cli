@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import { parse } from "yaml";
 import { AgentError, ExitCode } from "../errors/errors.js";
-import type { Policy } from "./types.js";
+import { supportedMpiMode, type Policy } from "./types.js";
 
 const keys = [
   "allowed_partitions", "max_nodes", "max_ntasks", "max_ntasks_per_node", "max_cpus_per_task",
@@ -28,7 +28,6 @@ const supportedDependencyTypes = new Set([
 const supportedSignals = new Set(["HUP", "INT", "QUIT", "TERM", "USR1", "USR2", "CONT"]);
 const supportedLaunchers = new Set(["single", "srun"]);
 const supportedDistributions = new Set(["block", "cyclic"]);
-const supportedMpiMode = /^(?:none|pmi2|pmix(?:_v[1-9]\d*)?)$/;
 
 function positive(value: unknown, key: string, defaultValue?: number): number {
   const resolved = value ?? defaultValue;

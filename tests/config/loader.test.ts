@@ -28,6 +28,26 @@ function environment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
 }
 
 describe("configuration path safety", () => {
+  it("defaults discovery roots to the remote workspace and accepts bounded root lists", () => {
+    const defaults = loadConfig(environment());
+    expect(defaults.discoveryImageRoots).toEqual([defaults.ssh.workspace]);
+    expect(defaults.discoveryVirtualenvRoots).toEqual([defaults.ssh.workspace]);
+    const config = loadConfig(environment({
+      SLURM_DISCOVERY_IMAGE_ROOTS: "/opt/images/:/shared/images:/opt/images",
+      SLURM_DISCOVERY_VIRTUALENV_ROOTS: "/home/alice/venvs:/shared/conda/envs",
+    }));
+    expect(config.discoveryImageRoots).toEqual(["/opt/images", "/shared/images"]);
+    expect(config.discoveryVirtualenvRoots).toEqual(["/home/alice/venvs", "/shared/conda/envs"]);
+  });
+
+  it.each(["/", "relative", "/work/../etc", "/work;id", "/work::/opt", Array(17).fill("/work").join(":")])(
+    "rejects unsafe or excessive discovery roots %j", (roots) => {
+      for (const key of ["SLURM_DISCOVERY_IMAGE_ROOTS", "SLURM_DISCOVERY_VIRTUALENV_ROOTS"]) {
+        expect(() => loadConfig(environment({ [key]: roots }))).toThrowError(/CONFIGURATION|search roots|safe absolute/);
+      }
+    },
+  );
+
   it("accepts safe remote paths and trims a trailing slash", () => {
     const config = loadConfig(environment({ SLURM_REMOTE_WORKSPACE: "/home/alice/work-space/" }));
     expect(config.ssh.workspace).toBe("/home/alice/work-space");

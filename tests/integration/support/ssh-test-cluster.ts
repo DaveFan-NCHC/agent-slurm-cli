@@ -87,6 +87,7 @@ case "$name" in
   scontrol)
     case " $* " in
       *" show job "*) printf 'JobId=12345 EligibleTime=2026-10-21T00:00:00 Dependency=(null) NumNodes=1 NumCPUs=1\n' ;;
+      *" show config "*) printf 'MpiDefault = pmix\n' ;;
     esac
     ;;
   sstat)

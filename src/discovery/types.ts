@@ -1,4 +1,20 @@
-export type DiscoveryTarget = "cluster" | "modules" | "associations" | "runtimes";
+export const discoveryTargets = ["cluster", "modules", "associations", "runtimes", "images", "mpi", "virtualenvs"] as const;
+export type DiscoveryTarget = typeof discoveryTargets[number];
+
+export interface DiscoverySearchRoots {
+  images?: readonly string[];
+  virtualenvs?: readonly string[];
+}
+
+export interface ImageDiscovery {
+  path: string;
+  size_bytes: number;
+}
+
+export interface VirtualenvDiscovery {
+  path: string;
+  python_path: string;
+}
 
 export interface RuntimeDiscovery {
   configured_path: string;

@@ -50,7 +50,7 @@ Required reference: [references/connection-and-discovery.md](references/connecti
 Read it before:
 
 - opening, answering, inspecting, or closing a persistent session;
-- discovering cluster, module, association, or runtime inventory for policy planning;
+- discovering cluster, module, association, runtime, image, MPI, or virtualenv inventory for policy planning;
 - diagnosing login-node versus compute-node workspace, runtime, executable, log, or artifact visibility.
 
 For first-time environment or policy configuration, or when required settings are missing, read [references/initial-setup.md](references/initial-setup.md) first.

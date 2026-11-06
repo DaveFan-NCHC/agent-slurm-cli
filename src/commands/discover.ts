@@ -22,6 +22,15 @@ export async function runDiscover(
     case "runtimes":
       discovery = await client.runtimes();
       break;
+    case "images":
+      discovery = await client.images();
+      break;
+    case "mpi":
+      discovery = await client.mpi();
+      break;
+    case "virtualenvs":
+      discovery = await client.virtualenvs();
+      break;
   }
   audit.write({
     action: `discover.${target}`,

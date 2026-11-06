@@ -1,3 +1,5 @@
+export const supportedMpiMode = /^(?:none|pmi2|pmix(?:_v[1-9]\d*)?)$/;
+
 export interface Policy {
   allowedPartitions: string[];
   maxNodes: number;

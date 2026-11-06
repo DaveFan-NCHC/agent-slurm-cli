@@ -32,9 +32,16 @@ slurm-agent discover cluster
 slurm-agent discover modules
 slurm-agent discover associations
 slurm-agent discover runtimes
+slurm-agent discover images
+slurm-agent discover mpi
+slurm-agent discover virtualenvs
 ```
 
 These commands do not load or apply operational policy. Use their structured inventory together with the user's intended workload to propose policy YAML. Do not claim that discovery grants permission to use a resource, and do not write or replace the protected policy file unless the user separately authorizes that local administrative change. `associations` may return warnings when accounting or reservation data is unavailable; preserve those uncertainties rather than inventing values. The CLI intentionally has no automatic policy-draft command.
+
+`mpi` lists the configured host `srun` MPI plugins and versioned PMIx modes. Use `policy_compatible_modes` as candidates for `allowed_mpi_modes`; `modes` may also contain plugins unsupported by the CLI. `configured_default_mode` comes from Slurm's `MpiDefault` and may be null; preserve warnings when that configuration is unavailable. This does not validate MPI ABI or container compatibility.
+
+`images` returns readable `.sif`, `.simg`, and `.img` filename candidates with paths and byte sizes. `virtualenvs` identifies Python/Conda directories by `pyvenv.cfg` or `conda-meta` plus executable `bin/python`, without running Python. Both default to searching the remote workspace. Operators may set `SLURM_DISCOVERY_IMAGE_ROOTS` and `SLURM_DISCOVERY_VIRTUALENV_ROOTS` to colon-separated absolute directories (up to 16 each). These are trusted settings, not caller-provided CLI paths. Searches have depth 4, do not follow child symlinks, and stop at matched virtualenvs. Oversized output or more than 1000 candidates fails discovery. Preserve `complete: false` and warnings for inaccessible roots, traversal errors or skipped unsafe paths; `complete: true` only covers the bounded search. All results describe the login node; image format/content, installed Python packages, compute-node visibility and runtime compatibility remain unverified.
 
 ## Remote path visibility
 

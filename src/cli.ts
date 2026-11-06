@@ -26,7 +26,7 @@ import { runUpdate } from "./commands/update.js";
 import { runWait } from "./commands/wait.js";
 import { loadConfig } from "./config/loader.js";
 import { DiscoveryClient } from "./discovery/client.js";
-import type { DiscoveryTarget } from "./discovery/types.js";
+import { discoveryTargets, type DiscoveryTarget } from "./discovery/types.js";
 import { AgentError, errorCategoryForExitCode, ExitCode, invalid } from "./errors/errors.js";
 import { loadPolicy } from "./policy/loader.js";
 import { prepareInputBundle } from "./policy/input.js";
@@ -52,7 +52,7 @@ Usage:
   slurm-agent submit [options] SCRIPT [SCRIPT_ARGS...]
   slurm-agent policy
   slurm-agent cluster-info
-  slurm-agent discover cluster|modules|associations|runtimes
+  slurm-agent discover ${discoveryTargets.join("|")}
   slurm-agent modules
   slurm-agent nodes [--partition NAME] [--state STATE] [--feature ALIAS]
   slurm-agent list [--state STATES] [--partition NAME] [--name NAME] [--account ALIAS]
@@ -223,8 +223,8 @@ function prevalidateShape(parsed: Parsed): void {
       break;
     case "discover":
       enforceShape(parsed, [], 1);
-      if (!["cluster", "modules", "associations", "runtimes"].includes(parsed.positionals[0]!)) {
-        throw invalid("discover target must be cluster, modules, associations, or runtimes.");
+      if (!discoveryTargets.some((target) => target === parsed.positionals[0])) {
+        throw invalid(`discover target must be one of: ${discoveryTargets.join(", ")}.`);
       }
       break;
     case "list":
@@ -481,6 +481,7 @@ export async function main(
       const discoveryClient = new DiscoveryClient(
         executor, config.ssh.user,
         config.remoteApptainerPath, config.remoteSrunPath, config.remoteModulecmdPath,
+        { images: config.discoveryImageRoots, virtualenvs: config.discoveryVirtualenvRoots },
       );
       const response = await runDiscover(
         discoveryClient, audit, config.ssh.user, parsed.positionals[0] as DiscoveryTarget,

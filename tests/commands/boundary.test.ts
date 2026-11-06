@@ -1,9 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { main } from "../../src/cli.js";
 import { QueryExecutor, Sink } from "../support/cli.js";
+import { ok } from "../support/slurm.js";
 
 describe("CLI argument and discovery boundary", () => {
   it.each(["exec", "ssh", "shell", "run", "command"])("does not expose %s", async (command) => {
@@ -22,7 +23,7 @@ describe("CLI argument and discovery boundary", () => {
     expect(stdout.value).toContain("slurm-agent session open|status|close");
     expect(stdout.value).toContain("slurm-agent policy");
     expect(stdout.value).toContain("slurm-agent modules");
-    expect(stdout.value).toContain("slurm-agent discover cluster|modules|associations|runtimes");
+    expect(stdout.value).toContain("slurm-agent discover cluster|modules|associations|runtimes|images|mpi|virtualenvs");
     expect(stdout.value).toContain("slurm-agent artifact JOB_ID --path RELATIVE_PATH [--force]");
     expect(stdout.value).toContain("slurm-agent artifacts JOB_ID [--download [--prefix RELATIVE_DIRECTORY] [--force]]");
     expect(stdout.value).toContain("--artifact-input REF");
@@ -63,6 +64,9 @@ describe("CLI argument and discovery boundary", () => {
     ["list", "--input-dir", "data"],
     ["discover", "unknown"],
     ["discover", "cluster", "extra"],
+    ["discover", "images", "--root", "/"],
+    ["discover", "virtualenvs", "/home"],
+    ["discover", "mpi", "--mpi", "pmix"],
   ])("rejects unexpected command options before loading credentials", async (...argv) => {
     const stdout = new Sink();
     const code = await main(argv, {}, stdout);
@@ -107,5 +111,31 @@ describe("CLI argument and discovery boundary", () => {
   });
 
 
+  it.each(["images", "mpi", "virtualenvs"] as const)("dispatches and audits discover %s without operational policy", async (target) => {
+    const root = mkdtempSync(join(tmpdir(), "agent-discover-cli-"));
+    try {
+      const remote = new QueryExecutor(target === "mpi"
+        ? [ok("/usr/bin/srun\n"), ok(), ok("MPI plugin types are...\nnone\npmix\n"), ok("MpiDefault = pmix\n")]
+        : [ok("/inventory\n"), ok(), ok(target === "images" ? "/inventory/a.sif\0" + "42\0" : "/inventory/venv\0")]);
+      const stdout = new Sink();
+      const audit = join(root, "audit.jsonl");
+      const code = await main(["discover", target], {
+        SLURM_SSH_HOST: "host", SLURM_SSH_USER: "alice", SLURM_SSH_PASSWORD: "test-password",
+        SLURM_SSH_HOST_FINGERPRINT: "SHA256:test", SLURM_REMOTE_WORKSPACE: "/work",
+        SLURM_DISCOVERY_IMAGE_ROOTS: "/inventory", SLURM_DISCOVERY_VIRTUALENV_ROOTS: "/inventory",
+        SLURM_POLICY_PATH: join(root, "missing-policy.yaml"), SLURM_AUDIT_LOG: audit,
+      }, stdout, new Sink() as never, () => remote);
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout.value)).toMatchObject({ ok: true, discovery: target, scope: "login_node" });
+      if (target === "mpi") expect(JSON.parse(stdout.value).modes).toEqual(["none", "pmix"]);
+      else {
+        expect(JSON.parse(stdout.value).search_roots).toEqual(["/inventory"]);
+        expect(JSON.parse(stdout.value)[target]).toHaveLength(1);
+      }
+      expect(JSON.parse(readFileSync(audit, "utf8"))).toMatchObject({ action: `discover.${target}`, result: "success" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 

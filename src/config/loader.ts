@@ -36,6 +36,8 @@ export interface AppConfig {
   remoteApptainerPath: string;
   remoteSrunPath: string;
   remoteModulecmdPath: string;
+  discoveryImageRoots: string[];
+  discoveryVirtualenvRoots: string[];
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -58,6 +60,14 @@ function port(value: string | undefined, fallback: number, name: string): number
     throw new AgentError("CONFIGURATION_ERROR", `${name} must be an integer from 1 to 65535.`, ExitCode.General);
   }
   return parsed;
+}
+
+function discoveryRoots(value: string | undefined, fallback: string, name: string): string[] {
+  const roots = (value?.trim() || fallback).split(":");
+  if (roots.length > 16) {
+    throw new AgentError("CONFIGURATION_ERROR", `${name} allows at most 16 search roots.`, ExitCode.General);
+  }
+  return [...new Set(roots.map((root) => safeRemotePath(root.trim(), name)))];
 }
 
 function boundedMilliseconds(
@@ -261,6 +271,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     remoteModulecmdPath: safeRemotePath(
       env.SLURM_REMOTE_MODULECMD_PATH?.trim() || "/usr/bin/modulecmd",
       "SLURM_REMOTE_MODULECMD_PATH",
+    ),
+    discoveryImageRoots: discoveryRoots(env.SLURM_DISCOVERY_IMAGE_ROOTS, workspace, "SLURM_DISCOVERY_IMAGE_ROOTS"),
+    discoveryVirtualenvRoots: discoveryRoots(
+      env.SLURM_DISCOVERY_VIRTUALENV_ROOTS, workspace, "SLURM_DISCOVERY_VIRTUALENV_ROOTS",
     ),
   };
 }

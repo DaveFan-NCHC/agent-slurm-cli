@@ -69,7 +69,7 @@ interactive remote terminal
 slurm-agent session open|status|close
 slurm-agent submit
 slurm-agent policy
-slurm-agent discover cluster|modules|associations|runtimes
+slurm-agent discover cluster|modules|associations|runtimes|images|mpi|virtualenvs
 slurm-agent cluster-info
 slurm-agent modules
 slurm-agent nodes
@@ -95,7 +95,7 @@ slurm-agent wait JOB_ID
 
 - 選用的持久化 SSH session；未 open 時維持一次性連線，open 後自動重用，並具備 idle／absolute expiry。
 - read-only effective policy inspection；不提供 policy 修改介面。
-- 不依賴 operational policy 的 bootstrap discovery，可盤點 cluster、modules、user associations 與 configured runtimes，供 Agent 協助建立 policy。
+- 不依賴 operational policy 的 bootstrap discovery，可盤點 cluster、modules、user associations、configured runtimes、MPI plugins，以及受限目錄內的 image candidates 與 Python/Conda environments，供 Agent 協助建立 policy。檔案搜尋預設使用 remote workspace，可透過 trusted environment 指定 roots；不代表已驗證 compute-node visibility 或 runtime/ABI 相容性。
 - artifact 單檔與整包下載使用 SFTP，遠端／本地 SHA-256 驗證後才安裝；支援明確 `--force` 原子覆寫與受控 `--prefix` 子目錄打包。
 - 受控 script staging 與 `sbatch` 提交。
 - nodes、tasks、CPU、memory、GPU/GRES、walltime 等有界資源請求。

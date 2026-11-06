@@ -8,7 +8,7 @@ The public interface contains only these Slurm lifecycle operations:
 slurm-agent session open|status|close|answer
 slurm-agent submit
 slurm-agent policy
-slurm-agent discover cluster|modules|associations|runtimes
+slurm-agent discover cluster|modules|associations|runtimes|images|mpi|virtualenvs
 slurm-agent cluster-info
 slurm-agent modules
 slurm-agent nodes
@@ -261,9 +261,27 @@ slurm-agent discover cluster
 slurm-agent discover modules
 slurm-agent discover associations
 slurm-agent discover runtimes
+slurm-agent discover images
+slurm-agent discover mpi
+slurm-agent discover virtualenvs
 ```
 
 `cluster` returns all Slurm-visible partition summaries and a compact node inventory: node name, partition, state, total CPUs, total memory, configured GRES, and available features. Transient allocation, free-memory, GRES-usage, and drain-reason fields are intentionally excluded; use the policy-scoped `nodes` command for those operational details. `modules` invokes the configured Environment Modules/Lmod executable in terse mode and returns the live module catalog. `associations` reports the configured user's Slurm accounts, partitions, QOS values, and visible reservations; unavailable optional accounting data is returned as a warning. `runtimes` checks the configured Apptainer, srun, and modulecmd paths. Discovery is bounded and structured but is intentionally independent of policy. The Agent can use this inventory and the user's requirements to propose policy; the CLI does not generate or modify policy automatically.
+
+`mpi` invokes the configured `srun --mpi=list`, reads its stdout and stderr, and returns `modes` plus `policy_compatible_modes` (the subset accepted by this CLI's policy schema). It also reads `MpiDefault` from `scontrol show config` as `configured_default_mode`. An unset or unavailable default is `null`; an unavailable query produces a warning. This is the configured Slurm default, not an environment-variable override. A failed, unrecognized, or truncated plugin list fails discovery. See the [Slurm MPI guide](https://slurm.schedmd.com/mpi_guide.html) for the underlying plugin inventory. Discovery does not validate MPI library/image ABI compatibility or launch a job.
+
+`images` and `virtualenvs` search `SLURM_REMOTE_WORKSPACE` by default. Operators can configure separate colon-separated lists of up to 16 safe absolute directories in the trusted environment:
+
+```bash
+export SLURM_DISCOVERY_IMAGE_ROOTS=/shared/images:/opt/apptainer
+export SLURM_DISCOVERY_VIRTUALENV_ROOTS=/home/alice/venvs:/shared/conda/envs
+slurm-agent discover images
+slurm-agent discover virtualenvs
+```
+
+`images` returns readable regular `.sif`, `.simg`, and `.img` filename candidates with `path` and `size_bytes`; extensions are case-insensitive. Image format and contents are not inspected. `virtualenvs` returns directories containing `pyvenv.cfg` or `conda-meta`, plus a regular, executable `bin/python` (which may be a symlink). Each entry contains `path` and `python_path`. Environments are not activated and Python is not executed; versions, installed packages and application compatibility remain unverified. The scanner stops descending into a matched environment.
+
+Both inventories report `scope: "login_node"`, configured `search_roots`, canonical `searched_roots`, `max_depth: 4`, `complete`, and `warnings`. The configured root is depth 0. Each root is canonicalized; filesystem-root searches are rejected and child symlinks are not followed. Paths unsupported by the policy schema are omitted with a warning. Missing/inaccessible roots or directory traversal errors preserve partial results with `complete: false`. Empty successful searches return an empty list. `complete: true` only describes the bounded search, not paths below the depth limit or behind symlinks. Each search has a 1 MiB output limit and the total inventory is limited to 1000 candidates; exceeding either limit fails discovery and requires narrower roots. Remote commands also use `SLURM_COMMAND_TIMEOUT_MS`. Inventory paths are candidates for operator-chosen policy aliases; compute-node visibility and runtime compatibility still require separate validation.
 
 Agent-generated scripts are read from `SLURM_LOCAL_JOB_WORKSPACE`, uploaded to a CLI-generated staging directory below `SLURM_REMOTE_WORKSPACE`, and submitted through a trusted runner. The interface follows the safe subset of `sbatch`:
 
