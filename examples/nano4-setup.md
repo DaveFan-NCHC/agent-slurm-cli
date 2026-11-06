@@ -30,7 +30,7 @@ SLURM_SFTP_HOST_FINGERPRINT=SHA256:******
 - `SLURM_REMOTE_WORKSPACE`：Nano4登入節點上的目錄，請先確保路徑存在，由使用者設定
 - `SLURM_LOCAL_JOB_WORKSPACE`：提交的job在本地上的工作路徑，可由Agent設定
 - `SLURM_LOCAL_ARTIFACTS`：提交job下載到本地時的儲存路徑，可由Agent設定
-- `SLURM_POLICY_PATH`：提交工作時的派工政策檔案路徑，可由Agent設定，
+- `SLURM_POLICY_PATH`：提交工作時的派工政策檔案路徑，可由Agent設定
 
 ```env
 # Copy these entries into the OpenClaw Gateway account's ~/.openclaw/.env.
@@ -68,7 +68,7 @@ SLURM_POLICY_PATH=<ABSOLUTE_LOCAL_POLICY_YAML>
 
 連線配置就緒後，讓 Agent 先建立一個持久化連線，使用以下prompt
 ```md
-替我使用`slurm-agent session open`開啟連線
+替我使用`slurm-agent session open`開啟連線。請使用`nano4.env`作為環境變數。
 ```
 Agent會進入到登入詢問流程，建議使用OTP PUSH，並輸入密碼。
 

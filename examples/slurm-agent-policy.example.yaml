@@ -53,6 +53,14 @@ allowed_apptainer_images:
   pytorch: /opt/apptainer/pytorch.sif
 allowed_virtualenvs:
   project-a: /home/agent/venvs/project-a
+# Optional runtime preparation is disabled until recipes AND nonzero limits are set.
+# Recipe aliases must match the destination aliases above; destinations must not exist.
+allowed_image_sources: {}
+# Example: { pytorch: 'docker://pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime' }
+allowed_virtualenv_packages: {}
+# Example: { project-a: ['numpy==2.1.3'] }; [] creates Python + pip only.
+max_runtime_bytes: 0
+max_runtime_files: 0
 # Agent-visible aliases mapped to exact Environment Modules/Lmod module names.
 # Modules run only with host or virtualenv runtimes, in the listed CLI order.
 allowed_modules:

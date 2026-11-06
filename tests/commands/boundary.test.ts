@@ -23,6 +23,8 @@ describe("CLI argument and discovery boundary", () => {
     expect(stdout.value).toContain("slurm-agent session open|status|close");
     expect(stdout.value).toContain("slurm-agent policy");
     expect(stdout.value).toContain("slurm-agent modules");
+    expect(stdout.value).toContain("slurm-agent image pull ALIAS");
+    expect(stdout.value).toContain("slurm-agent venv create ALIAS");
     expect(stdout.value).toContain("slurm-agent discover cluster|modules|associations|runtimes|images|mpi|virtualenvs");
     expect(stdout.value).toContain("slurm-agent artifact JOB_ID --path RELATIVE_PATH [--force]");
     expect(stdout.value).toContain("slurm-agent artifacts JOB_ID [--download [--prefix RELATIVE_DIRECTORY] [--force]]");
@@ -67,6 +69,13 @@ describe("CLI argument and discovery boundary", () => {
     ["discover", "images", "--root", "/"],
     ["discover", "virtualenvs", "/home"],
     ["discover", "mpi", "--mpi", "pmix"],
+    ["image", "pull", "docker://ubuntu:24.04"],
+    ["image", "pull", "ubuntu", "--force"],
+    ["image", "pull", "ubuntu", "--source", "docker://ubuntu:24.04"],
+    ["image", "build", "ubuntu"],
+    ["venv", "create", "/work/env"],
+    ["venv", "create", "env", "--packages", "numpy"],
+    ["venv", "exec", "env"],
   ])("rejects unexpected command options before loading credentials", async (...argv) => {
     const stdout = new Sink();
     const code = await main(argv, {}, stdout);

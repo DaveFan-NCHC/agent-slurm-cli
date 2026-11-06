@@ -83,6 +83,7 @@ require_apptainer_for_generated_scripts: false
           allowed_signals: ["TERM", "USR1"],
           allowed_apptainer_images: { pytorch: "/opt/apptainer/pytorch.sif" },
           allowed_virtualenvs: {},
+          allowed_image_sources: {}, allowed_virtualenv_packages: {}, max_runtime_bytes: 0, max_runtime_files: 0,
           allowed_modules: { gcc: "gcc/12.2.0" },
           allowed_gres: {},
           allowed_accounts: { research: "proj123" },

@@ -25,6 +25,7 @@ const policy: Policy = {
   maxArtifactBytes: 104857600, maxArtifactFiles: 1000, allowedSignals: ["TERM", "USR1"],
   allowedApptainerImages: { pytorch: "/opt/apptainer/pytorch.sif" },
   allowedVirtualenvs: { "project-a": "/opt/venvs/project-a" },
+  allowedImageSources: {}, allowedVirtualenvPackages: {}, maxRuntimeBytes: 0, maxRuntimeFiles: 0,
   allowedModules: { gcc: "gcc/12.2", cuda: "cuda/12.1" },
   allowedGres: { a100x1: "gpu:a100:1" },
   allowedAccounts: { research: "proj123" }, allowedQos: { normal: "normal" },

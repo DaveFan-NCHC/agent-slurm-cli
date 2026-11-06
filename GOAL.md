@@ -70,6 +70,8 @@ slurm-agent session open|status|close
 slurm-agent submit
 slurm-agent policy
 slurm-agent discover cluster|modules|associations|runtimes|images|mpi|virtualenvs
+slurm-agent image pull ALIAS
+slurm-agent venv create ALIAS
 slurm-agent cluster-info
 slurm-agent modules
 slurm-agent nodes
@@ -104,6 +106,7 @@ slurm-agent wait JOB_ID
 - submission-scoped input bundle，以及 backward-compatible `single` / policy-approved `srun` launcher。
 - Apptainer、virtualenv 或 policy 允許的 host runtime。
 - operator-approved Environment Modules/Lmod module catalog 與 ordered module selection。
+- 受 policy recipe 控制的遠端 runtime 準備：拉取 tagged/digest-pinned Docker/ORAS image，或依 pinned packages 建立 Python venv；既有路徑不覆寫，完成後才發布，venv 保留原始建立路徑並以 symlink 提供給 job。來源、套件與完成後的大小／項目數上限均須明確啟用。
 - active queue、completed accounting history、單一 job status。
 - bounded queue/history filters、job scheduling diagnosis，以及 node memory/GRES/feature availability。
 - accounting/live resource usage、CPU/memory efficiency 與 fair-share 查詢。

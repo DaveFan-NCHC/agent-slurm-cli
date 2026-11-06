@@ -36,6 +36,7 @@ export interface AppConfig {
   remoteApptainerPath: string;
   remoteSrunPath: string;
   remoteModulecmdPath: string;
+  remotePythonPath: string;
   discoveryImageRoots: string[];
   discoveryVirtualenvRoots: string[];
 }
@@ -272,6 +273,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       env.SLURM_REMOTE_MODULECMD_PATH?.trim() || "/usr/bin/modulecmd",
       "SLURM_REMOTE_MODULECMD_PATH",
     ),
+    remotePythonPath: safeRemotePath(env.SLURM_REMOTE_PYTHON_PATH?.trim() || "/usr/bin/python3", "SLURM_REMOTE_PYTHON_PATH"),
     discoveryImageRoots: discoveryRoots(env.SLURM_DISCOVERY_IMAGE_ROOTS, workspace, "SLURM_DISCOVERY_IMAGE_ROOTS"),
     discoveryVirtualenvRoots: discoveryRoots(
       env.SLURM_DISCOVERY_VIRTUALENV_ROOTS, workspace, "SLURM_DISCOVERY_VIRTUALENV_ROOTS",

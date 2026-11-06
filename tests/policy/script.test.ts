@@ -17,6 +17,7 @@ const policy: Policy = {
   maxLogLines: 10, maxLogBytes: 1024,
   maxArtifactBytes: 1024, maxArtifactFiles: 10, allowedSignals: [],
   allowedApptainerImages: {}, allowedVirtualenvs: {}, allowedModules: {},
+  allowedImageSources: {}, allowedVirtualenvPackages: {}, maxRuntimeBytes: 0, maxRuntimeFiles: 0,
   allowedGres: {},
   allowedAccounts: {}, allowedQos: {}, allowedConstraints: {}, allowedNodelists: {},
   allowedExcludeNodelists: {}, allowedReservations: {},

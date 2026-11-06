@@ -33,6 +33,10 @@ export interface Policy {
   allowedSignals: string[];
   allowedApptainerImages: Record<string, string>;
   allowedVirtualenvs: Record<string, string>;
+  allowedImageSources: Record<string, string>;
+  allowedVirtualenvPackages: Record<string, string[]>;
+  maxRuntimeBytes: number;
+  maxRuntimeFiles: number;
   allowedModules: Record<string, string>;
   allowedGres: Record<string, string>;
   allowedAccounts: Record<string, string>;

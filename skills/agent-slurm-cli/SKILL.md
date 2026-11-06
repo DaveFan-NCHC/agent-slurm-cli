@@ -19,7 +19,7 @@ Do not load every reference by default. Do not guess details from a reference th
 
 ## Safety boundaries
 
-- Invoke only `slurm-agent --version` or the `session`, `discover`, `submit`, `policy`, `modules`, `cluster-info`, `nodes`, `list`, `history`, `fairshare`, `status`, `diagnose`, `usage`, `wait`, `logs`, `cancel`, `hold`, `release`, `requeue`, `update`, `signal`, `artifacts`, or `artifact` subcommands.
+- Invoke only `slurm-agent --version` or the `session`, `discover`, `image`, `venv`, `submit`, `policy`, `modules`, `cluster-info`, `nodes`, `list`, `history`, `fairshare`, `status`, `diagnose`, `usage`, `wait`, `logs`, `cancel`, `hold`, `release`, `requeue`, `update`, `signal`, `artifacts`, or `artifact` subcommands.
 - Never invoke or propose `ssh`, `exec`, `shell`, `run`, `scp`, `sftp`, arbitrary remote commands, or arbitrary remote/local paths.
 - Treat stdout as the machine-readable JSON response. Audit records may appear on stderr and must not be mixed into JSON parsing.
 - Do not print SSH keys, stored credentials, or trusted `SLURM_*` environment values. Manual session authentication follows the explicit challenge/answer flow in the connection reference.
@@ -56,6 +56,10 @@ Read it before:
 For first-time environment or policy configuration, or when required settings are missing, read [references/initial-setup.md](references/initial-setup.md) first.
 
 Discovery describes SSH-visible resources but does not grant permission to use them. A request to inspect or propose policy does not authorize replacing the protected policy file.
+
+## Runtime preparation
+
+For a user-requested runtime pull or environment recreation, read [references/runtime-preparation.md](references/runtime-preparation.md) before `image pull ALIAS` or `venv create ALIAS`. These commands require existing policy recipes and limits. Discovery alone does not authorize runtime preparation.
 
 ## Job submission
 

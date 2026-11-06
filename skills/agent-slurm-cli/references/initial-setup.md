@@ -52,6 +52,8 @@ SLURM_POLICY_PATH=<absolute-local-policy-yaml>
 SLURM_REMOTE_APPTAINER_PATH=/usr/bin/apptainer
 SLURM_REMOTE_SRUN_PATH=/usr/bin/srun
 SLURM_REMOTE_MODULECMD_PATH=/usr/bin/modulecmd
+# Required for optional image/venv preparation; venv creation needs venv/ensurepip.
+# SLURM_REMOTE_PYTHON_PATH=/usr/bin/python3
 # Optional colon-separated discovery roots; each defaults to SLURM_REMOTE_WORKSPACE.
 # SLURM_DISCOVERY_IMAGE_ROOTS=<image-directory>:<another-image-directory>
 # SLURM_DISCOVERY_VIRTUALENV_ROOTS=<venv-directory>:<conda-envs-directory>
@@ -111,11 +113,12 @@ Discovery inventory is evidence, not authorization. Do not assume every visible 
 
 ## 4. Prepare and verify runtimes
 
-The user or HPC operator must install and prepare runtime environments before their aliases are added to policy:
+Runtime environments may be prepared by the operator, or through user-requested `image pull ALIAS` / `venv create ALIAS` using preconfigured policy recipes. Read [runtime-preparation.md](runtime-preparation.md) for those operations. Add recipe and destination aliases before preparation; confirm the resulting paths before submitting jobs:
 
 - `SLURM_REMOTE_APPTAINER_PATH`, `SLURM_REMOTE_SRUN_PATH`, and `SLURM_REMOTE_MODULECMD_PATH` must be executable at the same absolute path on every relevant node when enabled.
 - Each `allowed_apptainer_images` path must be a regular image file with the same content at the same absolute path on the login and eligible compute nodes.
 - Each `allowed_virtualenvs` path must be a directory available at the same absolute path on those nodes and contain an executable `bin/python`.
+- CLI-created virtualenv aliases are symlinks to permanent sibling environment directories. Both paths must be visible on compute nodes; do not move their physical directories.
 - Approved modulefiles must be visible through the configured `modulecmd` environment on the relevant nodes.
 - `SLURM_REMOTE_WORKSPACE` must be shared at the same absolute path because the login node and compute nodes both use staged submissions, logs, and artifacts.
 

@@ -8,6 +8,8 @@ import { runCancel } from "./commands/cancel.js";
 import { runClusterInfo } from "./commands/cluster-info.js";
 import { runDiagnose } from "./commands/diagnose.js";
 import { runDiscover } from "./commands/discover.js";
+import { runPrepareRuntime } from "./commands/runtime.js";
+import { RuntimeClient } from "./runtime/client.js";
 import { runFairshare } from "./commands/fairshare.js";
 import { runHistory } from "./commands/history.js";
 import { runHold } from "./commands/hold.js";
@@ -53,6 +55,8 @@ Usage:
   slurm-agent policy
   slurm-agent cluster-info
   slurm-agent discover ${discoveryTargets.join("|")}
+  slurm-agent image pull ALIAS
+  slurm-agent venv create ALIAS
   slurm-agent modules
   slurm-agent nodes [--partition NAME] [--state STATE] [--feature ALIAS]
   slurm-agent list [--state STATES] [--partition NAME] [--name NAME] [--account ALIAS]
@@ -201,6 +205,14 @@ function enforceShape(parsed: Parsed, allowedOptions: string[], positionalCount:
 
 function prevalidateShape(parsed: Parsed): void {
   switch (parsed.command) {
+    case "image":
+    case "venv":
+      enforceShape(parsed, [], 2);
+      if (parsed.positionals[0] !== (parsed.command === "image" ? "pull" : "create") ||
+          !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(parsed.positionals[1]!)) {
+        throw invalid("Use image pull ALIAS or venv create ALIAS with a safe policy alias.");
+      }
+      break;
     case "submit":
       enforceSubmitShape(parsed);
       break;
@@ -446,10 +458,10 @@ export async function main(
   let auditResources: Record<string, unknown> | undefined;
   try {
     const parsed = parseArgs(argv);
-    action = (parsed.command === "discover" || parsed.command === "session") && parsed.positionals[0]
+    action = ["discover", "session", "image", "venv"].includes(parsed.command) && parsed.positionals[0]
       ? `${parsed.command}.${parsed.positionals[0]}`
       : parsed.command;
-    if (!["session", "submit", "policy", "discover", "cluster-info", "modules", "nodes", "list", "history", "fairshare", "status", "diagnose", "usage", "cancel", "hold", "release", "requeue", "update", "signal", "logs", "artifact", "artifacts", "wait"].includes(parsed.command)) {
+    if (!["session", "submit", "policy", "discover", "image", "venv", "cluster-info", "modules", "nodes", "list", "history", "fairshare", "status", "diagnose", "usage", "cancel", "hold", "release", "requeue", "update", "signal", "logs", "artifact", "artifacts", "wait"].includes(parsed.command)) {
       throw invalid(`Unknown command: ${parsed.command}.`);
     }
     prevalidateShape(parsed);
@@ -490,6 +502,16 @@ export async function main(
       return ExitCode.Success;
     }
     const policy = loadPolicy(config.policyPath);
+    if (parsed.command === "image" || parsed.command === "venv") {
+      const alias = parsed.positionals[1]!;
+      auditResources = { alias };
+      const response = await runPrepareRuntime(
+        new RuntimeClient(executor, policy, config), audit, config.ssh.user,
+        parsed.command === "image" ? "image" : "virtualenv", alias,
+      );
+      writeJson(stdout, response);
+      return ExitCode.Success;
+    }
     const client = new SlurmClient(
       executor, config.ssh.user, config.ssh.workspace, policy,
       config.localArtifactsPath, config.remoteApptainerPath, config.remoteSrunPath, config.remoteModulecmdPath,

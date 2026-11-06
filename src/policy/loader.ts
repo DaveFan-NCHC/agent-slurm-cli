@@ -3,6 +3,7 @@ import { posix } from "node:path";
 import { parse } from "yaml";
 import { AgentError, ExitCode } from "../errors/errors.js";
 import { supportedMpiMode, type Policy } from "./types.js";
+import { imageSources, virtualenvPackages } from "./runtime.js";
 
 const keys = [
   "allowed_partitions", "max_nodes", "max_ntasks", "max_ntasks_per_node", "max_cpus_per_task",
@@ -18,6 +19,7 @@ const keys = [
   "allowed_exclude_nodelists", "allowed_reservations",
   "max_script_bytes", "max_script_args", "max_script_arg_length",
   "require_apptainer_for_generated_scripts",
+  "allowed_image_sources", "allowed_virtualenv_packages", "max_runtime_bytes", "max_runtime_files",
 ] as const;
 
 const aliasPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
@@ -247,6 +249,8 @@ export function loadPolicy(path: string): Policy {
       data.allowed_partitions.some((v) => typeof v !== "string" || !/^[A-Za-z0-9_.-]+$/.test(v))) {
     throw new AgentError("CONFIGURATION_ERROR", "allowed_partitions must contain safe partition names.", ExitCode.General);
   }
+  const allowedApptainerImages = fixedPathMap(data.allowed_apptainer_images, "allowed_apptainer_images");
+  const allowedVirtualenvs = fixedPathMap(data.allowed_virtualenvs, "allowed_virtualenvs");
   return {
     allowedPartitions: data.allowed_partitions as string[],
     maxNodes: positive(data.max_nodes, "max_nodes"),
@@ -280,8 +284,12 @@ export function loadPolicy(path: string): Policy {
     maxArtifactBytes: positive(data.max_artifact_bytes, "max_artifact_bytes", 104857600),
     maxArtifactFiles: positive(data.max_artifact_files, "max_artifact_files", 1000),
     allowedSignals: signalNames(data.allowed_signals),
-    allowedApptainerImages: fixedPathMap(data.allowed_apptainer_images, "allowed_apptainer_images"),
-    allowedVirtualenvs: fixedPathMap(data.allowed_virtualenvs, "allowed_virtualenvs"),
+    allowedApptainerImages,
+    allowedVirtualenvs,
+    allowedImageSources: imageSources(data.allowed_image_sources, allowedApptainerImages),
+    allowedVirtualenvPackages: virtualenvPackages(data.allowed_virtualenv_packages, allowedVirtualenvs),
+    maxRuntimeBytes: nonNegative(data.max_runtime_bytes, "max_runtime_bytes", 0),
+    maxRuntimeFiles: nonNegative(data.max_runtime_files, "max_runtime_files", 0),
     allowedModules: moduleMap(data.allowed_modules),
     allowedGres: gresMap(data.allowed_gres, "allowed_gres"),
     allowedAccounts: identifierMap(data.allowed_accounts, "allowed_accounts"),

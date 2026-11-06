@@ -54,6 +54,7 @@ describe("configuration path safety", () => {
     expect(config.remoteApptainerPath).toBe("/usr/bin/apptainer");
     expect(config.remoteSrunPath).toBe("/usr/bin/srun");
     expect(config.remoteModulecmdPath).toBe("/usr/bin/modulecmd");
+    expect(config.remotePythonPath).toBe("/usr/bin/python3");
   });
 
   it.each(["/home/alice/work,ALL", "/home/alice/work space", "/home/alice/../root"])(
@@ -81,6 +82,13 @@ describe("configuration path safety", () => {
       .toBe("/opt/lmod/libexec/lmod");
     expect(() => loadConfig(environment({ SLURM_REMOTE_MODULECMD_PATH: "/usr/bin/modulecmd;id" })))
       .toThrowError(/SLURM_REMOTE_MODULECMD_PATH must be a safe absolute POSIX path/);
+  });
+
+  it("accepts a trusted Python path and rejects caller-like shell syntax", () => {
+    expect(loadConfig(environment({ SLURM_REMOTE_PYTHON_PATH: "/opt/python/bin/python3" })).remotePythonPath)
+      .toBe("/opt/python/bin/python3");
+    expect(() => loadConfig(environment({ SLURM_REMOTE_PYTHON_PATH: "/usr/bin/python3;id" })))
+      .toThrowError(/SLURM_REMOTE_PYTHON_PATH/);
   });
 });
 

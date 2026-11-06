@@ -9,6 +9,8 @@ slurm-agent session open|status|close|answer
 slurm-agent submit
 slurm-agent policy
 slurm-agent discover cluster|modules|associations|runtimes|images|mpi|virtualenvs
+slurm-agent image pull ALIAS
+slurm-agent venv create ALIAS
 slurm-agent cluster-info
 slurm-agent modules
 slurm-agent nodes
@@ -282,6 +284,44 @@ slurm-agent discover virtualenvs
 `images` returns readable regular `.sif`, `.simg`, and `.img` filename candidates with `path` and `size_bytes`; extensions are case-insensitive. Image format and contents are not inspected. `virtualenvs` returns directories containing `pyvenv.cfg` or `conda-meta`, plus a regular, executable `bin/python` (which may be a symlink). Each entry contains `path` and `python_path`. Environments are not activated and Python is not executed; versions, installed packages and application compatibility remain unverified. The scanner stops descending into a matched environment.
 
 Both inventories report `scope: "login_node"`, configured `search_roots`, canonical `searched_roots`, `max_depth: 4`, `complete`, and `warnings`. The configured root is depth 0. Each root is canonicalized; filesystem-root searches are rejected and child symlinks are not followed. Paths unsupported by the policy schema are omitted with a warning. Missing/inaccessible roots or directory traversal errors preserve partial results with `complete: false`. Empty successful searches return an empty list. `complete: true` only describes the bounded search, not paths below the depth limit or behind symlinks. Each search has a 1 MiB output limit and the total inventory is limited to 1000 candidates; exceeding either limit fails discovery and requires narrower roots. Remote commands also use `SLURM_COMMAND_TIMEOUT_MS`. Inventory paths are candidates for operator-chosen policy aliases; compute-node visibility and runtime compatibility still require separate validation.
+
+### Prepare remote images and virtualenvs
+
+Prepare a runtime on the SSH login node using an operator-approved policy recipe:
+
+```bash
+slurm-agent image pull python
+slurm-agent venv create analysis
+```
+
+`image pull` uses the configured Apptainer executable to pull a tagged or digest-pinned `docker://` or `oras://` reference into a SIF file. `venv create` uses the configured Python to create a new venv and install its approved package pins. Restoring an environment means recreating it from those pins at a new policy destination; the command does not extract or relocate an existing venv archive. Python documents why [venvs should be recreated at their destination](https://docs.python.org/3/library/venv.html#how-venvs-work).
+
+Add recipes and explicit limits to the protected policy before use:
+
+```yaml
+allowed_apptainer_images:
+  python: /shared/images/python.sif
+allowed_image_sources:
+  python: docker://python:3.12-slim
+allowed_virtualenvs:
+  analysis: /shared/venvs/analysis
+allowed_virtualenv_packages:
+  analysis: [numpy==2.1.3]
+max_runtime_bytes: 10737418240
+max_runtime_files: 100000
+```
+
+Every recipe must match a destination alias in the corresponding runtime map. Image destinations must end in `.sif`; credentials in source URIs are rejected. Image digests are preferable when an immutable source is required. Virtualenv recipes accept up to 128 explicit `name==version` pins, including extras and local versions; an empty list creates an environment with Python and pip. URLs, local packages, arbitrary requirements files and caller-provided tool flags are not accepted. Pip uses its isolated mode, PyPI's HTTPS index and wheels only; source builds are disabled. Trusted system pip configuration may still apply. Dependencies are resolved by pip, so pin transitive dependencies too when reproducibility matters. See [pip install options](https://pip.pypa.io/en/stable/cli/pip_install/).
+
+Both commands require `SLURM_REMOTE_PYTHON_PATH` (default `/usr/bin/python3`, Python 3.8+). Virtualenv creation requires that Python's `venv`/`ensurepip` support. Image pulls additionally require `SLURM_REMOTE_APPTAINER_PATH`. Registry authentication must already be configured for the remote SSH account; the CLI does not accept registry credentials or interactive login flags. These operations use login-node network access and run synchronously without submitting a Slurm job. Configure `SLURM_COMMAND_TIMEOUT_MS` appropriately for downloads (for example `600000`, the supported maximum); the helper stops its child process group before that deadline where possible.
+
+Preparation is disabled by default: recipe maps are empty and both runtime limits default to zero. `max_runtime_bytes` bounds the completed runtime's file/symlink bytes, and `max_runtime_files` bounds its filesystem entries, including directories. Limits are checked before publication; they are not disk quotas for downloads, unpacking or temporary files. Base Python and libraries reached through symlinks are not counted. The remote account needs space for temporary downloads as well as the final runtime.
+
+Existing files, directories and symlinks are never overwritten. A completed image is published atomically, and its response includes a SHA-256 checksum. A venv is created at a permanent private sibling path, then published through a symlink at its policy destination so installed script shebangs keep working. Both the symlink and its target must remain accessible on compute nodes; do not rename or delete the returned `resolved_path`. Discovery can report this physical environment path under the configured search root. Normal failures remove the new staging area without changing an existing runtime. A lost SSH response or abrupt process termination can leave an uncertain result or staging data; inspect before retrying.
+
+Success returns `runtime` with the alias, kind, configured path, actual path, resolved path, byte/entry counts, source or requested package pins, and `scope: "login_node"`. It does not certify compute-node visibility, MPI ABI compatibility or application behavior. Policy and trusted environment files are not modified by these commands.
+
+### Job submission
 
 Agent-generated scripts are read from `SLURM_LOCAL_JOB_WORKSPACE`, uploaded to a CLI-generated staging directory below `SLURM_REMOTE_WORKSPACE`, and submitted through a trusted runner. The interface follows the safe subset of `sbatch`:
 
