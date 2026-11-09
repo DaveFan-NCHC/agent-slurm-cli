@@ -52,7 +52,7 @@ slurm-agent --version
 For production, publish and install a pinned version during image/host bootstrap:
 
 ```bash
-npm install -g @ckghost-8569/slurm-agent@0.12.0
+npm install -g @ckghost-8569/slurm-agent@0.12.1
 command -v slurm-agent
 ```
 

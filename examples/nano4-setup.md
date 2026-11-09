@@ -6,7 +6,7 @@
 
 呼叫Agent，執行以下指令
 ```md
-替我在環境中安裝 `npm install -g @ckghost-8569/slurm-agent@0.12.0`
+替我在環境中安裝 `npm install -g @ckghost-8569/slurm-agent@0.12.1`
 並安裝該專案下的skill，路徑為`agent-slurm-cli/skills/agent-slurm-cli`
 完成後，請確認 `slurm-agent --version`
 ```

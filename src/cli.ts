@@ -45,7 +45,7 @@ import { answerSession, closeSession, inspectSession, openSession } from "./sess
 import { runSessionWorker } from "./session/worker.js";
 import type { RemoteExecutor } from "./transport/types.js";
 
-const VERSION = "0.12.0";
+const VERSION = "0.12.1";
 const HELP = `slurm-agent ${VERSION}
 
 Usage:
