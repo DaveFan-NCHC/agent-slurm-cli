@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -24,7 +24,7 @@ describe("runtime preparation over SSH", () => {
     writeFileSync(apptainer, '#!/bin/sh\n[ "$1" = pull ] && [ "$2" = --disable-cache ] || exit 99\nprintf "image fixture" > "$3"\n', { mode: 0o700 });
     settings = {
       SLURM_POLICY_PATH: policyPath, SLURM_REMOTE_APPTAINER_PATH: apptainer,
-      SLURM_REMOTE_PYTHON_PATH: spawnSync("python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).stdout.trim(),
+      SLURM_REMOTE_PYTHON_PATH: execFileSync("python3", ["-c", "import sys; print(sys.executable)"], { encoding: "utf8" }).trim(),
       SLURM_COMMAND_TIMEOUT_MS: "30000",
     };
   });

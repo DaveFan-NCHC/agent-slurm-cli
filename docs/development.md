@@ -1,6 +1,6 @@
 # Development
 
-Use a repository checkout and Node.js 20 or newer. The CLI currently uses Linux-specific file-descriptor checks and Unix sockets; local test and deployment environments should support those facilities.
+Use a repository checkout and Node.js 20 or newer. Runtime preparation tests also require Python 3 with `venv` support. The CLI currently uses Linux-specific file-descriptor checks and Unix sockets; local test and deployment environments should support those facilities.
 
 ## Build and checks
 
@@ -41,7 +41,7 @@ Reports are generated in `coverage/`; `coverage/index.html` provides the local H
 
 ## GitLab CI
 
-`.gitlab-ci.yml` runs on branches, tags and merge requests using Node.js 22. Lint, typecheck, coverage tests and integration tests are separate test-stage jobs. Packaging depends on all four.
+`.gitlab-ci.yml` runs on branches, tags and merge requests using Node.js 22. The coverage and integration jobs install `python3` and `python3-venv` before running tests. Lint, typecheck, coverage tests and integration tests are separate test-stage jobs. Packaging depends on all four.
 
 The package job builds, checks the executable and version, and produces an npm tarball. `dist/`, package tarballs and test coverage artifacts are retained for seven days. The coverage job publishes the Cobertura report.
 
