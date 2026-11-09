@@ -10,6 +10,7 @@
     "dist",
     "examples",
     "skills/agent-slurm-cli",
+    "docs",
     "README.md",
     "LICENSE"
   ],

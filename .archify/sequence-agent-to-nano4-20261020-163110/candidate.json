@@ -20,7 +20,7 @@
       "label": "使用者",
       "sublabel": "提出運算需求",
       "sources": [
-        { "path": "README.md", "line": 3, "end_line": 32 }
+        { "path": "README.md", "line": 3, "end_line": 8 }
       ]
     },
     {
@@ -49,7 +49,7 @@
       "label": "Nano4 Gateway",
       "sublabel": "SSH / SFTP",
       "sources": [
-        { "path": "README.md", "line": 77, "end_line": 87 },
+        { "path": "examples/nano4/nano4-setup.md", "line": 1, "end_line": 3 },
         { "path": "src/transport/ssh.ts", "line": 88, "end_line": 220 },
         { "path": "src/transport/ssh.ts", "line": 421, "end_line": 472 }
       ]

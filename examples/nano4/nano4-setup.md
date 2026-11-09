@@ -13,7 +13,7 @@
 
 ## 2. 建立並載入 `nano4.env`
 
-將`examples/nano4.env.example`複製為`nano4.env`，放到Agent可存取的路徑下。  
+將同目錄的 [`nano4.env.example`](nano4.env.example) 複製為 `nano4.env`，放到 Agent 可存取的路徑下。
 接著取得nano4節點指紋。在任意機器上，執行以下指令
 ```
 ssh-keyscan -p 22 -t ed25519 nano4.nchc.org.tw 2>/dev/null | ssh-keygen -lf - -E sha256 | awk '{print "SLURM_SSH_HOST_FINGERPRINT=" $2}'
@@ -24,7 +24,7 @@ ssh-keyscan -p 2222 -t ed25519 nano4.nchc.org.tw 2>/dev/null | ssh-keygen -lf - 
 SLURM_SSH_HOST_FINGERPRINT=SHA256:******
 SLURM_SFTP_HOST_FINGERPRINT=SHA256:******
 ```
-將輸出值填入`nano4.env`相應的欄位中。
+先透過國網中心提供的可信資訊核對取得的指紋，再將已確認的值填入 `nano4.env` 相應欄位；掃描結果本身不代表主機身分已獲驗證。
 `nano4.env`範例如下，除`SLURM_SSH_HOST_FINGERPRINT`、`SLURM_SFTP_HOST_FINGERPRINT`外，其餘欄位設定如下
 - `SLURM_SSH_USER`：請根據iservice主機帳號修改，由使用者設定
 - `SLURM_REMOTE_WORKSPACE`：Nano4登入節點上的目錄，請先確保路徑存在，由使用者設定
@@ -93,5 +93,5 @@ policy與env設置完後，即可派工到nano4。使用以下prompt進行測試
 ```
 Agent應可透過cli介面自由進行派工。
 
-> 如果需要配置apptainer或是venv的執行環境，使用者需要先在登入節點上拉取image / 建立venv 後透過配置policy達成。
+> Apptainer 或 venv 可使用既有環境並設定 policy alias。若 policy 已配置來源／套件 recipe 與大小限制，也可請 Agent 使用 `slurm-agent image pull ALIAS` 或 `slurm-agent venv create ALIAS` 準備新環境；參見[執行環境準備](../../skills/agent-slurm-cli/references/runtime-preparation.md)。
 

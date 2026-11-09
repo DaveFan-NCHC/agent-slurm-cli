@@ -1,22 +1,51 @@
-# Runtime preparation
+# Runtime Preparation
 
-Use these commands when the user requests a runtime to be prepared on the HPC login node:
+Prepare a new runtime using an existing, approved policy recipe. Read [policy configuration](policy-configuration.md) when recipes or destinations still need to be proposed.
+
+## Prerequisites
+
+- A matching destination and recipe alias: `allowed_apptainer_images` plus `allowed_image_sources`, or `allowed_virtualenvs` plus `allowed_virtualenv_packages`.
+- Positive `max_runtime_bytes` and `max_runtime_files`.
+- Remote Python 3.8+ at `SLURM_REMOTE_PYTHON_PATH`; venv creation also needs `venv` and `ensurepip`.
+- For images, a usable Apptainer executable and any required registry authentication already configured for the remote account.
+- Login-node network access and enough disk space for both preparation and the completed runtime.
+
+Preparation uses `SLURM_COMMAND_TIMEOUT_MS`, which an operator may raise to at most 600000 ms. Package recipes require available wheels; source builds, caller-provided URLs, credentials and custom installer flags are unavailable. Dependencies may resolve to newer versions unless also pinned.
+
+## Prepare and use the runtime
+
+1. Inspect `slurm-agent policy` when the approved aliases and recipes are unknown.
+2. Run the command requested by the user:
 
 ```bash
-slurm-agent image pull IMAGE_ALIAS
-slurm-agent venv create VENV_ALIAS
+slurm-agent image pull python
+slurm-agent venv create analysis
 ```
 
-Inspect `slurm-agent policy` first when aliases and recipes are not already known. `allowed_image_sources` maps image aliases to tagged or digest-pinned `docker://`/`oras://` references, with destination paths from `allowed_apptainer_images`. `allowed_virtualenv_packages` maps virtualenv aliases to explicit `name==version` pins, with destinations from `allowed_virtualenvs`. An empty package list creates Python and pip only. Both `max_runtime_bytes` and `max_runtime_files` must be nonzero. Missing recipes or zero limits deny the operation before any remote command.
+3. Read the `runtime` object in the successful response:
 
-The trusted `SLURM_REMOTE_PYTHON_PATH` (default `/usr/bin/python3`, Python 3.8+) runs preparation; venv creation needs `venv` and `ensurepip`. Pulling images also needs the configured Apptainer executable. Registry authentication must already be configured remotely. Downloads use login-node network access and the configured command timeout, which operators can raise to at most 600000 ms. Do not supply registry credentials, raw URIs, package lists, paths, custom pip flags or shell commands through the CLI.
+| Field | Meaning |
+|---|---|
+| `kind`, `alias` | Prepared image or virtualenv and its approved alias |
+| `configured_path` | Destination selected by policy |
+| `bytes`, `files` | Completed size and entry count |
+| `source`, `sha256` | Image source and checksum, for images |
+| `requested_packages` | Requested package pins, for virtualenvs |
+| `scope` | `login_node`; compute-node readiness still needs verification |
 
-Virtualenv restoration means recreating the environment from policy pins, not downloading or relocating an existing directory/archive. Installation uses isolated pip with PyPI and wheels only; system pip configuration can still apply. Dependency versions are resolved unless also pinned. Package installation is a host operation, not a container sandbox.
+4. Use the alias in a submission:
 
-Existing runtime destinations are never overwritten. For `RUNTIME_ALREADY_EXISTS`, inspect the existing environment or use an operator-configured new alias/path; there is no `--force`. Do not automatically retry after a lost SSH response, since preparation may already have completed.
+```bash
+slurm-agent submit -p dev --apptainer-image python jobs/example.sh
+slurm-agent submit -p dev --venv analysis jobs/example.sh
+```
 
-Report success using the runtime alias, `configured_path`, size and requested image source or package versions. Images also provide a SHA-256 checksum. Use the alias with `submit --apptainer-image` or `submit --venv`; job submission uses the prepared environment directly. An existing HPC environment needs only an `allowed_virtualenvs` entry, not a new `venv create` operation.
+The virtualenv example requires policy to permit non-Apptainer execution. An existing HPC environment needs only an `allowed_virtualenvs` alias; submission reuses it. Recreating an environment means creating one from package pins at a new destination.
 
-Runtime size and entry limits apply to the completed environment; downloading and installation need additional disk space. Compute-node access, MPI compatibility and application behavior remain unverified.
+## Existing destinations and failures
 
-These commands do not modify policy or trusted environment files. A user request to execute an existing recipe authorizes that operation; do not require another confirmation when the target and recipe are already clear.
+Existing destinations are never overwritten, and there is no `--force`. For `RUNTIME_ALREADY_EXISTS`, use the existing runtime or an operator-configured new alias/path. Do not repeat preparation automatically after a lost response; the first operation may have completed.
+
+Limits apply to the completed runtime, so preparation may need more temporary disk space. Success confirms the login-node result; compute-node visibility, MPI compatibility and application behavior remain to be checked.
+
+These commands use the existing policy and environment. A clear user request to execute an existing recipe authorizes that operation without an extra confirmation.

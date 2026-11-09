@@ -23,7 +23,7 @@
       "pos": [40, 280],
       "size": [120, 64],
       "sources": [
-        { "path": "README.md", "line": 3, "end_line": 5, "label": "Agent 使用情境" }
+        { "path": "README.md", "line": 3, "end_line": 8, "label": "Agent 使用情境" }
       ]
     },
     {
@@ -36,7 +36,7 @@
       "size": [150, 72],
       "sources": [
         { "path": "README.md", "line": 3, "end_line": 3, "label": "供 Agent 呼叫" },
-        { "path": "README.md", "line": 48, "end_line": 55, "label": "固定安裝與權限" }
+        { "path": "docs/architecture.md", "line": 39, "end_line": 43, "label": "固定安裝與權限" }
       ]
     },
     {
@@ -48,7 +48,7 @@
       "pos": [470, 280],
       "size": [170, 76],
       "sources": [
-        { "path": "README.md", "line": 5, "end_line": 32, "label": "公開能力邊界" },
+        { "path": "docs/architecture.md", "line": 39, "end_line": 45, "label": "公開能力邊界" },
         { "path": "src/cli.ts", "line": 431, "end_line": 460, "label": "CLI 入口與客戶端" }
       ]
     },
@@ -72,7 +72,7 @@
       "pos": [470, 470],
       "size": [170, 72],
       "sources": [
-        { "path": "README.md", "line": 59, "end_line": 74, "label": "本機路徑設定" },
+        { "path": "README.md", "line": 74, "end_line": 78, "label": "本機路徑設定" },
         { "path": "src/config/loader.ts", "line": 179, "end_line": 182, "label": "本機儲存路徑" },
         { "path": "src/audit/logger.ts", "line": 14, "end_line": 27, "label": "Audit 寫入" }
       ]
@@ -86,7 +86,7 @@
       "pos": [780, 280],
       "size": [170, 76],
       "sources": [
-        { "path": "README.md", "line": 77, "end_line": 87, "label": "Nano4 端點" },
+        { "path": "examples/nano4/nano4-setup.md", "line": 1, "end_line": 3, "label": "Nano4 端點" },
         { "path": "src/transport/ssh.ts", "line": 88, "end_line": 220, "label": "SSH 驗證與連線" }
       ]
     },

@@ -51,7 +51,7 @@
       "sublabel": "描述目標與資源需求",
       "icon": "person",
       "sources": [
-        { "path": "README.md", "line": 3, "end_line": 5, "label": "Agent 使用邊界" }
+        { "path": "README.md", "line": 3, "end_line": 8, "label": "Agent 使用邊界" }
       ]
     },
     {
@@ -65,7 +65,7 @@
       "tag": "Valkyrja V2 或其他 Harness",
       "sources": [
         { "path": "README.md", "line": 3, "end_line": 3, "label": "供 Agent 呼叫" },
-        { "path": "README.md", "line": 48, "end_line": 55, "label": "固定 CLI 能力" }
+        { "path": "docs/architecture.md", "line": 39, "end_line": 43, "label": "固定 CLI 能力" }
       ]
     },
     {
@@ -105,7 +105,7 @@
       "sublabel": "SSH 指令、SFTP 受控傳檔",
       "tag": "Nano4 :22／:2222",
       "sources": [
-        { "path": "README.md", "line": 77, "end_line": 87, "label": "Nano4 連線" },
+        { "path": "examples/nano4/nano4-setup.md", "line": 1, "end_line": 3, "label": "Nano4 連線" },
         { "path": "src/transport/ssh.ts", "line": 88, "end_line": 220, "label": "驗證連線" },
         { "path": "src/transport/ssh.ts", "line": 425, "end_line": 470, "label": "受控上傳" }
       ]

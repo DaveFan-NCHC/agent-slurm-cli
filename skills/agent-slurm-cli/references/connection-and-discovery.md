@@ -1,54 +1,85 @@
 # Connection and Discovery
 
-For first-time `.env`, policy, and runtime configuration, read [initial-setup.md](initial-setup.md) before using this reference. Do not read or print credential files during ordinary operation. If configuration is missing, report the named missing setting without inventing a value.
+For first-time environment and policy configuration, read [initial setup](initial-setup.md). Report missing setting names without reading or printing credential files.
 
-## Persistent connection
+## Open and manage a connection
 
-Ordinary commands work without a persistent session and retain their one-shot SSH behavior. When the user requests a persistent connection, or repeated push approvals would interrupt a multi-step workflow, open the configured connection explicitly:
+Automatic authentication works without a persistent session. Open one when the user requests persistence or repeated authentication would interrupt a multi-step workflow. Manual keyboard-interactive authentication requires an open, ready session for remote operations.
 
 ```bash
 slurm-agent session open
 slurm-agent session status
 ```
 
-`session open` is idempotent. A response with `state: ready` and `reused: true` means the existing connection was retained. Subsequent ordinary commands automatically prefer that session; do not pass or invent a session identifier. In manual keyboard-interactive mode, a missing ready session makes operational commands return `SESSION_AUTH_REQUIRED`; automatic modes retain their one-shot fallback.
+Read the `session` object:
 
-When `session.state` is `auth_required`, relay the returned host, endpoint, banners, instructions, and prompts to the user as server-supplied data. Ask for one answer per prompt in order, without interpreting the prompt or choosing an option on the user's behalf. Then invoke `slurm-agent session answer CHALLENGE_ID --response ANSWER` with the exact returned challenge ID; repeat `--response` for multiple prompts. The answer result may contain another `auth_required` challenge, `connecting` while push approval is pending, or `ready`. Poll `session status` while connecting and continue only after `ready`. A reply beginning with `--` or an empty reply uses `--response=VALUE`. Do not reuse an old challenge ID or retry an ambiguous answer automatically. In this mode, answers sent through conversation and CLI arguments can appear in those records.
+| Field | Meaning / next step |
+|---|---|
+| `state: ready` | Connection is ready for remote operations |
+| `state: auth_required` | Relay the challenge and collect user answers |
+| `state: connecting` | Authentication is in progress; poll `session status` |
+| `state: disconnected` | Connection ended; inspect the reported error |
+| `state: not_open` | No session is currently open |
+| `reused: true` on open | Existing session was retained |
+| `command_connection` | `ready` or `disconnected` |
+| `transfer_connection` | `shared`, `ready` or `disconnected` |
+| `idle_expires_at`, `max_expires_at` | Session expiration deadlines |
 
-Close it when the user requests closure. Otherwise allow the configured idle or maximum lifetime to expire it:
+Subsequent commands use a ready session automatically; no session identifier is needed. When a separate SFTP endpoint is configured, both connections must be ready.
+
+### Answer manual challenges
+
+1. Read `session.challenge`, including `id`, `endpoint`, `host`, `banners`, `name`, `instructions` and ordered `prompts` with their `echo` flags.
+2. Relay the server-supplied prompts to the user. Ask for one answer per prompt, in order; do not choose an authentication option on the user's behalf.
+3. Send exactly those answers with the current challenge ID:
+
+```bash
+slurm-agent session answer CHALLENGE_ID --response 'answer from user'
+slurm-agent session answer CHALLENGE_ID --response 'first answer' --response 'second answer'
+```
+
+4. Repeat for a new `auth_required` challenge. Poll `session status` while `connecting`, and continue remote work only after `ready`.
+
+Use `--response=VALUE` when an answer begins with `--`, and `--response=` for an empty answer. Old challenge IDs and wrong answer counts are rejected. A challenge identifies the `ssh` or `sftp` endpoint. Answers supplied through conversation and CLI arguments can appear in those records. Do not retry an uncertain answer automatically.
+
+### Close or let the session expire
 
 ```bash
 slurm-agent session close
 ```
 
-Do not retry a command automatically after `SESSION_LOST`; the remote operation may already have started.
+Close when requested; otherwise allow the configured timeout to expire the session. Defaults are 30 idle minutes and 8 hours total. Operators can set `SLURM_SSH_SESSION_IDLE_TIMEOUT_MS` and `SLURM_SSH_SESSION_MAX_LIFETIME_MS` between 1000 and 604800000 ms; maximum lifetime must be at least the idle timeout.
 
-## Bootstrap discovery
+A successful remote operation extends the idle deadline. A disconnect or process restart may end the connection. After `SESSION_LOST`, check the operation's outcome before retrying, especially for submissions and mutations.
 
-Before a policy exists, or when the user asks for help revising it, inspect the SSH-visible HPC environment through:
+## Discover resources for policy planning
 
-```bash
-slurm-agent discover cluster
-slurm-agent discover modules
-slurm-agent discover associations
-slurm-agent discover runtimes
-slurm-agent discover images
-slurm-agent discover mpi
-slurm-agent discover virtualenvs
-```
+Run only the inventories relevant to the user's workload:
 
-These commands do not load or apply operational policy. Use their structured inventory together with the user's intended workload to propose policy YAML. Do not claim that discovery grants permission to use a resource, and do not write or replace the protected policy file unless the user separately authorizes that local administrative change. `associations` may return warnings when accounting or reservation data is unavailable; preserve those uncertainties rather than inventing values. The CLI intentionally has no automatic policy-draft command.
+| Command | Main response fields and use |
+|---|---|
+| `discover cluster` | `partitions`, `nodes`: partition summaries and configured node capacity |
+| `discover modules` | `modules`: available module names for alias planning |
+| `discover associations` | `associations`, `reservations`, `warnings`: account, partition and QOS choices |
+| `discover runtimes` | `apptainer`, `srun`, `modulecmd`: configured paths, availability and executable status |
+| `discover images` | `images`: candidate paths and `size_bytes` |
+| `discover mpi` | `modes`, `policy_compatible_modes`, `configured_default_mode`, `warnings` |
+| `discover virtualenvs` | `virtualenvs`: candidate paths and `python_path` |
 
-`mpi` lists the configured host `srun` MPI plugins and versioned PMIx modes. Use `policy_compatible_modes` as candidates for `allowed_mpi_modes`; `modes` may also contain plugins unsupported by the CLI. `configured_default_mode` comes from Slurm's `MpiDefault` and may be null; preserve warnings when that configuration is unavailable. This does not validate MPI ABI or container compatibility.
+Prefix each command with `slurm-agent`. Results include `ok: true` and `discovery` naming the inventory.
 
-`images` returns `.sif`, `.simg`, and `.img` candidates with paths and byte sizes. `virtualenvs` returns Python/Conda environment paths and their Python executables. Use these paths when proposing policy aliases. Both commands default to searching the remote workspace. Operators may set `SLURM_DISCOVERY_IMAGE_ROOTS` and `SLURM_DISCOVERY_VIRTUALENV_ROOTS` to colon-separated absolute directories (up to 16 each). Searches cover four levels below those directories and at most 1000 candidates; request more specific search roots if needed. Preserve `complete: false` and warnings when results are partial; `complete: true` only covers the bounded search. All results describe the login node. Discovery does not verify image contents, installed packages, compute-node access or application compatibility.
+Discovery works before a policy exists and is not restricted by operational allowlists. Use its results and the user's workload requirements to propose [policy](policy-configuration.md); visible resources are not automatically authorized.
 
-## Remote path visibility
+For MPI policy candidates, use `policy_compatible_modes`. `configured_default_mode` may be `null`. Preserve accounting, reservation and MPI warnings.
 
-`SLURM_REMOTE_WORKSPACE` must be a shared filesystem mounted at the same absolute path on the login node and all eligible compute nodes so jobs can access their scripts, inputs, logs and artifacts.
+Image and virtualenv inventories search `SLURM_REMOTE_WORKSPACE` by default. Operators can set `SLURM_DISCOVERY_IMAGE_ROOTS` and `SLURM_DISCOVERY_VIRTUALENV_ROOTS` to colon-separated absolute directories, up to 16 each. Searches cover four levels below these directories and up to 1000 candidates.
 
-Policy-mapped Apptainer images and virtual environments must also be available with the same content at the same absolute path on the login and compute nodes. Shared storage is preferred, although identical per-node copies work. `SLURM_REMOTE_APPTAINER_PATH`, `SLURM_REMOTE_SRUN_PATH`, and `SLURM_REMOTE_MODULECMD_PATH` may be node-local, but each enabled executable must exist at that same path on every relevant node; approved modulefiles must also be visible there.
+Image candidates use `.sif`, `.simg` or `.img`. Virtualenv results include Python/Conda environments. Report the search scope, `complete` and `warnings`. An empty result means no candidates in that scope; `complete: true` applies only to the bounded search. Request more specific roots for deeper or partial inventories.
 
-The CLI validates these paths only on the login node. If submission succeeds but a job script, image, virtual environment, log, or artifact path is missing when the job starts, report a likely compute-node mount/path mismatch to the operator; do not bypass the policy with another raw path.
+## Path visibility and limitations
 
-Local CLI paths—including `SLURM_LOCAL_JOB_WORKSPACE`, `SLURM_LOCAL_ARTIFACTS`, SSH key/known-hosts files, policy, and audit log—do not need to be mounted on Slurm nodes.
+Discovery describes the login node. It does not establish compute-node access, image contents, installed packages or MPI/application compatibility.
+
+`SLURM_REMOTE_WORKSPACE` must be shared at the same absolute path across login, transfer and eligible compute nodes. Runtime aliases must provide the same image or Python environment at the same absolute path on login and compute nodes. Enabled Apptainer, srun and modulecmd executables must be usable at their configured paths on those nodes; approved modulefiles must also be available.
+
+If submission succeeds but the job cannot find scripts, inputs or runtimes, ask the operator to check compute-node mounts and paths. Local CLI workspaces, artifact destinations, credentials, host-verification files, policy and audit log do not need to be shared with Slurm nodes.

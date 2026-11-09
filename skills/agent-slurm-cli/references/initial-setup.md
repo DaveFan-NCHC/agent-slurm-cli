@@ -21,7 +21,7 @@ During setup, do not request private-key content, password values, OTPs, recover
 
 ## 2. Prepare the trusted `.env`
 
-`slurm-agent` reads `process.env`; it does not locate or load a `.env` file itself. The user, service manager, container runtime, or other trusted launcher must load the file before invoking the installed executable. Do not use `npm`, `npx`, or `node` as the production launcher.
+`slurm-agent` reads environment variables; it does not locate or load a `.env` file itself. The user, service manager, container runtime, or other trusted launcher must load the file before invoking the installed executable. Production job operations use the pinned, installed `slurm-agent` executable.
 
 When the user asks for a new `.env`, prepare a template at the exact local path they authorize. Do not overwrite an existing file or insert real secrets without explicit authorization. Keep it outside version control, restrict it to the owning user, and do not print its contents after secrets are present.
 
@@ -70,6 +70,21 @@ SLURM_REMOTE_MODULECMD_PATH=/usr/bin/modulecmd
 
 Choose one authentication mode. Automatic modes use exactly one of `SLURM_SSH_KEY_PATH` and `SLURM_SSH_PASSWORD`. Password authentication defaults to the SSH `password` method; use `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive` for the supported single hidden PAM password prompt. For manual prompts, use `SLURM_SSH_AUTH_MODE=keyboard-interactive-manual` without key, password, password-method, or push-auth settings, then follow [connection-and-discovery.md](connection-and-discovery.md). When automatic out-of-band push approval is required, configure `SLURM_SSH_PUSH_AUTH=true` and a bounded `SLURM_SSH_AUTH_TIMEOUT_MS` in the trusted environment.
 
+| Login scenario | Configuration |
+|---|---|
+| Private key | `SLURM_SSH_KEY_PATH` |
+| Standard password | `SLURM_SSH_PASSWORD` |
+| Single hidden PAM password prompt | Password plus `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive` |
+| Key or standard password followed by automatic push | Selected method plus `SLURM_SSH_PUSH_AUTH=true` |
+| PAM password followed by automatic push | PAM settings plus `SLURM_SSH_PUSH_AUTH=true` |
+| Menus, OTP or a sequence of prompts | `SLURM_SSH_AUTH_MODE=keyboard-interactive-manual`, then the session challenge flow |
+
+Automatic push requires the server to initiate approval without another prompt. Use manual mode when the server asks the user to choose a method or supply an OTP. WebAuthn/FIDO interaction, SSH certificates and encrypted keys requiring an interactive passphrase are unsupported.
+
+Authentication timeout is 600000 ms in manual mode, 120000 ms with automatic push, otherwise the command timeout. `SLURM_SSH_AUTH_TIMEOUT_MS` accepts 1000–600000 ms. `SLURM_COMMAND_TIMEOUT_MS` defaults to 30000 ms and accepts the same range.
+
+Host verification is mandatory. A known-hosts file needs a plain hostname entry, or `[host]:port` for a non-default port; hashed and wildcard entries are unsupported. Obtain fingerprints through a trusted operator channel. A separate SFTP endpoint inherits the SSH authentication method; host, port and user default individually to SSH settings. Its host key must be covered by `SLURM_SFTP_KNOWN_HOSTS` (defaulting to the SSH file) or its own fingerprint. The SSH fingerprint is inherited only for the same host and port.
+
 Before continuing, confirm that local paths are absolute, required directories exist and are writable by the CLI account, credential and host-verification files are readable by that account, and the `.env` loader actually exports the variables into the `slurm-agent` process. Report missing variable names, never their secret values.
 
 ## 3. Discover resources and prepare policy
@@ -101,15 +116,7 @@ Image and virtualenv searches default to the remote workspace; use operator-supp
 
 Discovery does not load `SLURM_POLICY_PATH`, so the policy file may still be absent. It does require complete SSH authentication, host verification, remote workspace, and configured runtime executable paths. Preserve warnings from unavailable accounting or reservation data.
 
-Use the structured results together with the user's workload requirements to propose conservative policy YAML:
-
-- Map only intended partitions and scheduler aliases returned by discovery and confirmed by the user.
-- Bound nodes, tasks, CPUs, memory, time, GPUs, arrays, dependencies, waiting, history, logs, inputs, scripts, and artifacts to the requested operational need.
-- Enable `srun`, MPI modes, distributions, exclusive nodes, signals, GRES, modules, accounts, QOS, constraints, node lists, and reservations only when required and supported.
-- Map agent-visible aliases to operator-controlled Apptainer images, virtualenvs, modules, GRES, and scheduler values; never expose arbitrary raw values to callers.
-- Decide whether `require_apptainer_for_generated_scripts` remains enabled. Host or virtualenv execution is not a security sandbox.
-
-Discovery inventory is evidence, not authorization. Do not assume every visible resource may be allowlisted. The CLI has no policy-draft or policy-mutation command: present the draft for review, and write or replace `SLURM_POLICY_PATH` only when the user separately authorizes that exact local administrative change. Unknown policy keys fail closed.
+Use [policy configuration](policy-configuration.md) to prepare YAML from these results and the user's workload requirements. It covers required fields, optional limits, aliases, runtime recipes and file-change authorization. Do not assume every visible resource may be allowlisted.
 
 ## 4. Prepare and verify runtimes
 

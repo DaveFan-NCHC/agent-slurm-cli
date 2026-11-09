@@ -1,643 +1,124 @@
 # Slurm Agent CLI
 
-`slurm-agent` is an independent, constrained CLI for operating a remote Slurm cluster over verified SSH. It is designed to be the capability boundary used by another agent through `exec`.
+`slurm-agent` lets agents operate remote Slurm jobs over verified SSH with operator-defined policy limits and structured JSON results.
 
-The public interface contains only these Slurm lifecycle operations:
-
-```text
-slurm-agent session open|status|close|answer
-slurm-agent submit
-slurm-agent policy
-slurm-agent discover cluster|modules|associations|runtimes|images|mpi|virtualenvs
-slurm-agent image pull ALIAS
-slurm-agent venv create ALIAS
-slurm-agent cluster-info
-slurm-agent modules
-slurm-agent nodes
-slurm-agent list
-slurm-agent history
-slurm-agent fairshare
-slurm-agent status JOB_ID
-slurm-agent diagnose JOB_ID
-slurm-agent usage JOB_ID
-slurm-agent cancel JOB_ID
-slurm-agent hold JOB_ID
-slurm-agent release JOB_ID
-slurm-agent requeue JOB_ID
-slurm-agent update JOB_ID
-slurm-agent signal JOB_ID --signal NAME
-slurm-agent logs JOB_ID
-slurm-agent artifacts JOB_ID [--download [--prefix RELATIVE_DIRECTORY] [--force]]
-slurm-agent artifact JOB_ID --path RELATIVE_PATH [--force]
-slurm-agent wait JOB_ID
-```
-
-There is deliberately no `exec`, `ssh`, `shell`, arbitrary path, generic file-transfer, or generic remote-command operation. Successful and failed operational commands write one JSON object to stdout. Audit events go to stderr or a protected file.
-
-The `discover` commands are bootstrap inventory operations for helping an operator configure policy. They require trusted SSH configuration but do not load `SLURM_POLICY_PATH` and do not filter results through operational allowlists. Slurm and the configured SSH identity still determine what the cluster exposes.
+- Discover cluster resources and inspect approved policy, modules and runtimes.
+- Submit scripts and inputs with CPU/GPU resources, arrays, dependencies and single or MPI task launchers.
+- Monitor and control jobs, inspect logs and usage, and download artifacts.
+- Prepare approved Apptainer images and Python environments.
 
 ## Install
 
-Node.js 20 or newer is required to build and run the package.
+Requires Node.js 20 or newer.
+
+```bash
+npm install -g @ckghost-8569/slurm-agent@0.12.1
+slurm-agent --version
+slurm-agent --help
+```
+
+To install from this checkout:
 
 ```bash
 npm ci
 npm run build
-npm test
-npm run test:coverage
 npm install -g .
-slurm-agent --version
 ```
 
-For production, publish and install a pinned version during image/host bootstrap:
+For agent integration, install the [agent-slurm-cli skill](skills/agent-slurm-cli/SKILL.md) from `skills/agent-slurm-cli`, including its `references/` and `agents/` directories, into your agent's skill directory.
 
-```bash
-npm install -g @ckghost-8569/slurm-agent@0.12.1
-command -v slurm-agent
-```
+Configure the environment and an operator-approved policy using the [initial setup guide](skills/agent-slurm-cli/references/initial-setup.md) and [example policy](examples/slurm-agent-policy.example.yaml). The trusted launcher must load environment variables; the CLI does not load `.env` files. Production agents should use the pinned, installed executable.
 
-Do not give an agent runtime permission to run `npm`, `npx`, `node`, `ssh`, or a shell. The package may be used with `npx @ckghost-8569/slurm-agent ...` for development, but production should use the fixed installed executable.
+## Environment variables
 
-## Configuration
+Set these in the trusted CLI environment. Authentication choices and setup steps are in [initial setup](skills/agent-slurm-cli/references/initial-setup.md).
 
-Set these variables in the trusted runtime environment, not in agent-provided arguments:
+### Connection and authentication
 
-```bash
-export SLURM_SSH_HOST=login.cluster.example
-export SLURM_SSH_PORT=22
-export SLURM_SSH_USER=slurm-agent
-export SLURM_SSH_KEY_PATH=/run/secrets/slurm-agent-key
-export SLURM_SSH_KNOWN_HOSTS=/etc/slurm-agent/known_hosts
-export SLURM_REMOTE_WORKSPACE=/home/slurm-agent/workspace
-export SLURM_LOCAL_JOB_WORKSPACE=/var/lib/slurm-agent/jobs
-export SLURM_LOCAL_ARTIFACTS=/var/lib/slurm-agent/artifacts
-export SLURM_REMOTE_APPTAINER_PATH=/usr/bin/apptainer
-export SLURM_REMOTE_SRUN_PATH=/usr/bin/srun
-export SLURM_REMOTE_MODULECMD_PATH=/usr/bin/modulecmd
-export SLURM_POLICY_PATH=/etc/slurm-agent/policy.yaml
-export SLURM_AUDIT_LOG=/var/log/slurm-agent/audit.jsonl
-```
-
-By default, controlled uploads and downloads use the same SSH connection. If the cluster exposes a dedicated SFTP endpoint, configure it separately; the SFTP user and authentication method inherit from the SSH settings:
-
-```bash
-export SLURM_SFTP_HOST=transfer.cluster.example
-export SLURM_SFTP_PORT=2222
-export SLURM_SFTP_KNOWN_HOSTS=/etc/slurm-agent/known_hosts
-```
-
-`SLURM_SFTP_HOST` and `SLURM_SFTP_PORT` independently default to their `SLURM_SSH_*` counterparts once any `SLURM_SFTP_*` setting is present. `SLURM_SFTP_USER` can override the inherited SSH user. The command connection continues to execute the constrained Slurm commands, while submission uploads and artifact downloads use only the transfer connection.
-
-For Nano4, use `nano4.nchc.org.tw:22` for `SLURM_SSH_*` and `nano4.nchc.org.tw:2222` for `SLURM_SFTP_*`. Both endpoints must expose the configured `/home` or `/work` path. The known-hosts file must contain entries for both `nano4.nchc.org.tw` and `[nano4.nchc.org.tw]:2222`.
-
-For a step-by-step Nano4 setup with manual SSH/SFTP verification, OpenClaw skill installation, `.env`, connection testing, and policy planning from discovery, see the [Nano4 setup guide](examples/nano4/nano4-setup.md) and its [`.env` template](examples/nano4/nano4.env.example).
-
-### Supported SSH authentication scenarios
-
-| Scenario | Expected server flow | Required authentication configuration |
+| Variable | Required / default | Purpose |
 |---|---|---|
-| Private key | `publickey` | `SLURM_SSH_KEY_PATH` |
-| Standard SSH password | `password` | `SLURM_SSH_PASSWORD`; leave `SLURM_SSH_PASSWORD_AUTH_METHOD` unset or set it to `password` |
-| PAM password | One hidden password prompt through `keyboard-interactive` | `SLURM_SSH_PASSWORD` and `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive` |
-| Private key plus automatic push | `publickey` partial success, followed by zero-prompt `keyboard-interactive` while the server waits for approval | `SLURM_SSH_KEY_PATH` and `SLURM_SSH_PUSH_AUTH=true` |
-| Standard password plus automatic push | `password` partial success, followed by zero-prompt `keyboard-interactive` while the server waits for approval | `SLURM_SSH_PASSWORD` and `SLURM_SSH_PUSH_AUTH=true` |
-| PAM password plus automatic push | One hidden password prompt, followed by an automatic push in the same PAM `keyboard-interactive` exchange | `SLURM_SSH_PASSWORD`, `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive`, and `SLURM_SSH_PUSH_AUTH=true` |
-| Manual keyboard-interactive | Any sequence of server prompts, answered through a persistent CLI session | `SLURM_SSH_AUTH_MODE=keyboard-interactive-manual`; omit key, password, password-method, and push-auth settings |
+| `SLURM_SSH_HOST` | Required | Login hostname |
+| `SLURM_SSH_PORT` | `22` | Login port |
+| `SLURM_SSH_USER` | Required | Cluster account |
+| `SLURM_SSH_KEY_PATH` | Key authentication | Local private-key path |
+| `SLURM_SSH_PASSWORD` | Password authentication | Password supplied by trusted secret management |
+| `SLURM_SSH_PASSWORD_AUTH_METHOD` | `password` | `password` or `keyboard-interactive` |
+| `SLURM_SSH_AUTH_MODE` | Unset | Set `keyboard-interactive-manual` for interactive challenges |
+| `SLURM_SSH_PUSH_AUTH` | `false` | Enable automatic push approval |
+| `SLURM_SSH_KNOWN_HOSTS` | This or fingerprint required | Local known-hosts file |
+| `SLURM_SSH_HOST_FINGERPRINT` | This or known-hosts required | Verified `SHA256:...` host fingerprint |
+| `SLURM_SSH_AUTH_TIMEOUT_MS` | Command timeout; push: `120000`; manual: `600000` | Authentication timeout, `1000–600000` ms |
+| `SLURM_COMMAND_TIMEOUT_MS` | `30000` | Remote operation timeout, `1000–600000` ms |
+| `SLURM_SSH_SESSION_IDLE_TIMEOUT_MS` | `1800000` | Persistent session idle timeout |
+| `SLURM_SSH_SESSION_MAX_LIFETIME_MS` | `28800000` | Persistent session maximum lifetime |
+| `SLURM_SSH_SESSION_DIR` | OS temporary directory + `slurm-agent-<uid>` | Absolute, owner-only local session directory |
 
-All scenarios still require `SLURM_SSH_KNOWN_HOSTS` or `SLURM_SSH_HOST_FINGERPRINT`. Manual keyboard-interactive mode forwards the server's challenge text and replies without interpreting them. The automatic modes still reject dynamic OTP, push-option selection, and multi-question challenges. WebAuthn/FIDO interaction is unsupported.
+Choose one authentication method: key, password, or manual mode. See [connection and discovery](skills/agent-slurm-cli/references/connection-and-discovery.md) for session usage.
 
-Choose exactly one SSH authentication method. Private-key authentication uses `SLURM_SSH_KEY_PATH` as shown above. To use password authentication instead, omit that variable and set the password in the trusted runtime environment:
+### Optional transfer endpoint
 
-```bash
-unset SLURM_SSH_KEY_PATH
-export SLURM_SSH_PASSWORD='cluster-login-password'
-```
+By default, transfers use the login endpoint. Set these only when a separate SFTP connection is needed.
 
-If PAM exposes the password as a single hidden `keyboard-interactive` prompt instead of the SSH `password` method, select it explicitly. The CLI answers exactly one hidden prompt with `SLURM_SSH_PASSWORD`; additional, visible, or OTP prompts are rejected:
-
-```bash
-unset SLURM_SSH_KEY_PATH
-export SLURM_SSH_PASSWORD='cluster-login-password'
-export SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive
-```
-
-For private-key or standard-password authentication followed by automatic out-of-band push approval, the server must report the first method as partially successful and then offer zero-prompt `keyboard-interactive`. Enable it with:
-
-```bash
-export SLURM_SSH_PUSH_AUTH=true
-export SLURM_SSH_AUTH_TIMEOUT_MS=120000
-```
-
-The PAM password mode can also wait for an automatic push within the same keyboard-interactive exchange. In that case use both `SLURM_SSH_PASSWORD_AUTH_METHOD=keyboard-interactive` and `SLURM_SSH_PUSH_AUTH=true`; after receiving the password, the server must initiate the push without another prompt.
-
-The authentication timeout defaults to 120 seconds in automatic push mode and 600 seconds in manual keyboard-interactive mode; `SLURM_SSH_AUTH_TIMEOUT_MS` can be set from 1000 to 600000 milliseconds. The CLI waits on the same SSH connection until the user approves, denies, or the timeout expires. Without an explicitly opened persistent session, every CLI invocation creates a new SSH connection and may therefore generate a new push request.
-
-For a server that asks the user to choose a login method, then enter a password or OTP, use manual mode:
-
-```bash
-export SLURM_SSH_AUTH_MODE=keyboard-interactive-manual
-unset SLURM_SSH_KEY_PATH SLURM_SSH_PASSWORD SLURM_SSH_PASSWORD_AUTH_METHOD SLURM_SSH_PUSH_AUTH
-slurm-agent session open
-# session.state: auth_required; session.challenge includes id, endpoint, host, banners,
-# name, instructions, and ordered prompts with their echo flags.
-slurm-agent session answer CHALLENGE_ID --response '2'
-slurm-agent session answer NEXT_CHALLENGE_ID --response 'answer from user'
-slurm-agent session status
-```
-
-Repeat `session answer` for each returned challenge. Supply one `--response` per prompt, in order; use `--response=VALUE` if a reply begins with `--` or is empty. `session answer` returns the next challenge, `connecting` while the server waits (for example, for mobile push approval), or `ready`. Poll `session status` while connecting. The challenge identifies `ssh` or `sftp` when a separate transfer endpoint is configured. Replies are passed unchanged to the current SSH challenge; old challenge IDs and wrong answer counts are rejected. In this mode, operational commands require a ready session and return `SESSION_AUTH_REQUIRED` if none is available. Replies supplied through an agent conversation and CLI arguments can appear in conversation and tool records.
-
-### Optional persistent SSH sessions
-
-By default, commands retain the one-shot behavior described above: they create an SSH connection, perform the requested operation, and close it. An Agent can explicitly open a persistent session when repeated authentication or push approval is undesirable:
-
-```bash
-slurm-agent session open
-slurm-agent session status
-slurm-agent status 12345
-slurm-agent list
-slurm-agent session close
-```
-
-`session open` keeps the SSH connection available for subsequent commands. Repeating it for the same connection settings returns `reused: true`. Ordinary commands automatically use an available session. Automatic authentication modes connect on demand when no session is open; manual keyboard-interactive mode requires an open, ready session.
-
-If a separate SFTP endpoint is configured, `session open` authenticates both connections before reporting `ready`.
-
-Persistent sessions expire after 30 idle minutes or 8 hours of total lifetime by default. A successful remote operation refreshes only the idle deadline. Configure bounded custom values in the trusted runtime environment:
-
-```bash
-export SLURM_SSH_SESSION_IDLE_TIMEOUT_MS=1800000
-export SLURM_SSH_SESSION_MAX_LIFETIME_MS=28800000
-export SLURM_SSH_SESSION_DIR=/run/user/$(id -u)/slurm-agent
-```
-
-`SLURM_SSH_SESSION_DIR` must be an absolute, owner-only local directory; normally its default is sufficient. A restart, disconnect or timeout can end the session. If connectivity is lost during an operation, the command returns `SESSION_LOST`. Check the result before retrying a submission or other state-changing command.
-
-`SLURM_SSH_KNOWN_HOSTS` must contain a plain hostname entry (or `[host]:port` for a non-default port). Hashed hostnames are not parsed. As an alternative, set `SLURM_SSH_HOST_FINGERPRINT` to a pinned `SHA256:...` host-key fingerprint. One of these verification methods remains mandatory for every authentication mode; insecure host-key checking is not available. A separate SFTP endpoint is checked against `SLURM_SFTP_KNOWN_HOSTS` (which defaults to the SSH known-hosts file) or `SLURM_SFTP_HOST_FINGERPRINT`. An SSH fingerprint is inherited only when SSH and SFTP use the same host and port.
-
-Copy [examples/slurm-agent-policy.example.yaml](examples/slurm-agent-policy.example.yaml) to the protected `SLURM_POLICY_PATH` location and adjust its partition, resource limits, and optional aliases. Unknown policy keys fail closed.
-
-Policy aliases map agent-visible logical names to operator-controlled runtime paths, GRES requests, or scheduler values:
-
-```yaml
-allowed_apptainer_images:
-  pytorch: /opt/apptainer/pytorch.sif
-allowed_virtualenvs:
-  project-a: /home/agent/venvs/project-a
-allowed_modules:
-  gcc: gcc/12.2.0
-  cuda: cuda/12.1
-max_gpus: 4
-max_ntasks_per_node: 8
-max_gpus_per_node: 4
-max_gpus_per_task: 1
-allow_exclusive: false
-allowed_gres:
-  a100x1: gpu:a100:1
-allowed_accounts:
-  research: project-a
-allowed_qos:
-  standard: normal
-allowed_constraints:
-  modern-cpu: '[zen3|zen4]'
-  zen4-only: zen4
-allowed_nodelists:
-  gpu-a: 'gpu[01-02]'
-allowed_exclude_nodelists:
-  maintenance: 'gpu[03,07-09]'
-allowed_reservations:
-  workshop: workshop2026
-max_wait_seconds: 86400
-max_history_days: 30
-max_history_jobs: 200
-max_list_jobs: 200
-max_input_files: 64
-max_input_file_bytes: 104857600
-max_input_total_bytes: 536870912
-max_array_tasks: 1000
-max_array_concurrency: 32
-max_dependency_jobs: 16
-allowed_dependency_types: [after, afterany, aftercorr, afternotok, afterok, singleton]
-allowed_launchers: [single, srun]
-allowed_mpi_modes: [pmix]
-allowed_distributions: [block, cyclic]
-max_artifact_files: 1000
-allowed_signals: [TERM, USR1, USR2]
-max_script_bytes: 65536
-max_script_args: 32
-max_script_arg_length: 1024
-require_apptainer_for_generated_scripts: true
-```
-
-Input bundles, arrays, dependencies, `srun`, MPI modes, rank placement, per-node/per-task GPUs, exclusive nodes, and signals are opt-in for upgrades. Input limits default to zero, advanced launcher allowlists default to empty, and `allowed_launchers` defaults to `[single]`, preserving one payload execution per job. Set bounded values explicitly to enable only the capabilities wanted by the operator.
-
-Aliases are accepted from the CLI; raw image, virtualenv, module, GRES, account, QOS, constraint, included/excluded node-list, and reservation values are not. `max_gpus: 0` disables direct `--gpus` requests. Omitting one of the scheduler alias mappings disables that submit option.
-
-### Cluster path visibility
-
-`slurm-agent` submits from the login node, while jobs execute on compute nodes. Configure remote paths with the following visibility:
-
-| Path | Required visibility | Reason |
+| Variable | Default | Purpose |
 |---|---|---|
-| `SLURM_REMOTE_WORKSPACE` | Must be a shared filesystem mounted at the same absolute path on the login node and every eligible compute node | Jobs need access to their scripts, inputs, logs and artifacts. |
-| `allowed_apptainer_images.*` | Must provide the same image at the same absolute path on the login node and every eligible compute node | The selected image must be available where the job runs. |
-| `allowed_virtualenvs.*` | Must provide the same environment at the same absolute path on the login node and every eligible compute node | The selected Python environment must be available where the job runs. |
-| `SLURM_REMOTE_APPTAINER_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node | It may be installed locally on each node and does not itself need to be on shared storage. |
-| `SLURM_REMOTE_SRUN_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node when `srun` is enabled | Required for `--launcher srun`. |
-| `SLURM_REMOTE_MODULECMD_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node when modules are selected | Required for module discovery and `--module`. |
-
-Typical shared filesystems include NFS, Lustre, GPFS, and BeeGFS. A directory local only to the login node, such as its private `/tmp`, is not suitable for `SLURM_REMOTE_WORKSPACE` or a non-replicated runtime alias. The CLI can validate remote paths only on the login node before submission, so a missing compute-node mount may not be detected until the job starts.
-
-These paths belong only to the machine running the CLI and do **not** need to be visible on Slurm nodes: `SLURM_LOCAL_JOB_WORKSPACE`, `SLURM_LOCAL_ARTIFACTS`, `SLURM_SSH_KEY_PATH`, `SLURM_SSH_KNOWN_HOSTS`, `SLURM_SFTP_KNOWN_HOSTS`, `SLURM_POLICY_PATH`, and `SLURM_AUDIT_LOG`. `SLURM_SSH_PASSWORD`, when used, likewise belongs only in the trusted CLI runtime environment.
-
-The configured SSH account should also be restricted at the cluster and filesystem layers. The CLI boundary complements, but does not replace, least-privilege Unix and Slurm configuration.
-
-## Usage
-
-### Bootstrap discovery
-
-Inspect the environment before creating or revising policy:
-
-```bash
-slurm-agent discover cluster
-slurm-agent discover modules
-slurm-agent discover associations
-slurm-agent discover runtimes
-slurm-agent discover images
-slurm-agent discover mpi
-slurm-agent discover virtualenvs
-```
-
-`cluster` returns all Slurm-visible partition summaries and a compact node inventory: node name, partition, state, total CPUs, total memory, configured GRES, and available features. Transient allocation, free-memory, GRES-usage, and drain-reason fields are intentionally excluded; use the policy-scoped `nodes` command for those operational details. `modules` invokes the configured Environment Modules/Lmod executable in terse mode and returns the live module catalog. `associations` reports the configured user's Slurm accounts, partitions, QOS values, and visible reservations; unavailable optional accounting data is returned as a warning. `runtimes` checks the configured Apptainer, srun, and modulecmd paths. Discovery is bounded and structured but is intentionally independent of policy. The Agent can use this inventory and the user's requirements to propose policy; the CLI does not generate or modify policy automatically.
-
-`mpi` returns available `modes`, `policy_compatible_modes` accepted by the CLI, and the Slurm `configured_default_mode`. An unset or unavailable default is `null`; unavailable information produces a warning. Use `policy_compatible_modes` when choosing MPI policy entries. Discovery does not validate MPI library/image compatibility or launch a job.
-
-`images` and `virtualenvs` search `SLURM_REMOTE_WORKSPACE` by default. Operators can configure separate colon-separated lists of up to 16 safe absolute directories in the trusted environment:
-
-```bash
-export SLURM_DISCOVERY_IMAGE_ROOTS=/shared/images:/opt/apptainer
-export SLURM_DISCOVERY_VIRTUALENV_ROOTS=/home/alice/venvs:/shared/conda/envs
-slurm-agent discover images
-slurm-agent discover virtualenvs
-```
-
-`images` returns `.sif`, `.simg`, and `.img` candidates with `path` and `size_bytes`. `virtualenvs` returns Python/Conda environment paths with `python_path`. Use the returned paths when configuring runtime aliases. These commands list candidates; they do not test image contents, installed packages or application compatibility.
-
-Both inventories describe the login node and report `complete` and `warnings`. Searches cover up to four levels below the configured directories and at most 1000 candidates. Select more specific search directories if results exceed the limits or an environment is stored deeper. `complete: false` indicates partial results; `complete: true` applies only to the bounded search. An empty list means no candidates were found in that scope. Compute-node access and application compatibility still require separate validation.
-
-### Prepare remote images and virtualenvs
-
-Prepare a runtime on the SSH login node using an operator-approved policy recipe:
-
-```bash
-slurm-agent image pull python
-slurm-agent venv create analysis
-```
-
-`image pull` downloads a tagged or digest-pinned `docker://` or `oras://` image as a SIF file. `venv create` creates a Python environment and installs its approved package versions. An environment can be recreated from those package pins at a new policy destination. Existing HPC environments can be used directly through `allowed_virtualenvs`; they do not need to be recreated.
-
-Add recipes and explicit limits to the protected policy before use:
-
-```yaml
-allowed_apptainer_images:
-  python: /shared/images/python.sif
-allowed_image_sources:
-  python: docker://python:3.12-slim
-allowed_virtualenvs:
-  analysis: /shared/venvs/analysis
-allowed_virtualenv_packages:
-  analysis: [numpy==2.1.3]
-max_runtime_bytes: 10737418240
-max_runtime_files: 100000
-```
-
-Every recipe must match a destination alias in the corresponding runtime map. Image destinations must end in `.sif`; credentials in source URIs are rejected. Image digests are preferable when an immutable source is required. Virtualenv recipes accept up to 128 explicit `name==version` pins, including extras and local versions; an empty list creates an environment with Python and pip. URLs, local packages, arbitrary requirements files and caller-provided tool flags are not accepted. Pip uses its isolated mode, PyPI's HTTPS index and wheels only; source builds are disabled. Trusted system pip configuration may still apply. Dependencies are resolved by pip, so pin transitive dependencies too when reproducibility matters. See [pip install options](https://pip.pypa.io/en/stable/cli/pip_install/).
-
-Both commands require `SLURM_REMOTE_PYTHON_PATH` (default `/usr/bin/python3`, Python 3.8+). Virtualenv creation requires that Python's `venv`/`ensurepip` support. Image pulls additionally require `SLURM_REMOTE_APPTAINER_PATH`. Registry authentication must already be configured for the remote SSH account; the CLI does not accept registry credentials or interactive login flags. These operations use login-node network access and run synchronously without submitting a Slurm job. Configure `SLURM_COMMAND_TIMEOUT_MS` appropriately for downloads, up to `600000` (10 minutes).
-
-Preparation is disabled by default: recipe maps are empty and both runtime limits default to zero. `max_runtime_bytes` limits the completed runtime's size; `max_runtime_files` limits its file and directory entries. Allow additional disk space for downloading and installation.
-
-Existing runtime destinations are never overwritten. If `RUNTIME_ALREADY_EXISTS` is returned, use the existing environment or choose a new policy destination. If the connection is lost during preparation, check the result before retrying.
-
-On success, `runtime` identifies the prepared alias, its configured path, size and source or requested packages; images also include a SHA-256 checksum. Use that alias with `submit --apptainer-image` or `submit --venv`. Preparation confirms the login-node result; compute-node access and application compatibility still need verification. These commands do not modify policy or trusted environment files.
-
-### Job submission
-
-Place scripts below `SLURM_LOCAL_JOB_WORKSPACE` and pass their relative paths to `submit`. The CLI transfers the required files and submits the job. The interface supports the following subset of `sbatch` options:
-
-```bash
-slurm-agent submit \
-  -p slurm-test \
-  -N 1 \
-  -n 4 \
-  -c 2 \
-  --mem 8G \
-  --gpus 1 \
-  -t 01:00:00 \
-  -J naca \
-  --apptainer-image pytorch \
-  jobs/naca.sh --mesh fine
-```
-
-```json
-{"ok":true,"job_id":"12345","launcher":{"mode":"single"}}
-```
-
-Stage bounded files from `SLURM_LOCAL_JOB_WORKSPACE` with repeatable `--input` options placed before the script path:
-
-```bash
-slurm-agent submit -p slurm-test \
-  --input config/run.yaml \
-  --input src/model.py \
-  --apptainer-image pytorch \
-  jobs/train.sh
-```
-
-Use repeatable `--input-dir` to stage every regular file in a directory recursively. It can be combined with `--input` and must also appear before the script path:
-
-```bash
-slurm-agent submit -p slurm-test \
-  --input-dir data \
-  --input config/run.yaml \
-  jobs/train.sh
-```
-
-For example, `data/nested/sample.bin` is available at `$SLURM_AGENT_INPUT_DIR/data/nested/sample.bin`. Empty directories are not staged; a directory with no files is rejected. File names must use safe workspace-relative POSIX path segments, and symbolic links, hard links, and special files are rejected. Expanded files count toward the same `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes` policy limits. Directory scans are also bounded to avoid unbounded traversal.
-
-Read uploaded inputs through `SLURM_AGENT_INPUT_DIR`, keeping their workspace-relative paths. Inputs are read-only in Apptainer; host and virtualenv jobs can modify them. Array tasks share the same inputs. The response reports file counts, sizes and a checksum without including file contents. If uploading fails, the job is not submitted.
-
-Reuse an owned upstream job artifact by combining a dependency with a repeatable artifact input reference:
-
-```bash
-slurm-agent submit -p slurm-test \
-  --dependency afterok:12345 \
-  --artifact-input 12345:results/model.bin:models/model.bin \
-  --apptainer-image pytorch jobs/evaluate.sh
-```
-
-The format is `JOB_ID:SOURCE_PATH[:DESTINATION_PATH]`. When the destination is omitted it defaults to the source path. Read the file through `SLURM_AGENT_INPUT_DIR`, for example `"$SLURM_AGENT_INPUT_DIR/models/model.bin"`. Use an explicit array task ID such as `12345_7` to consume one array task's artifacts.
-
-Artifact inputs are ownership-checked at submission and copied only when the downstream job starts, so an `afterok` pipeline can be submitted while the producer is still running. Dependencies are not added implicitly: use `afterok` when successful producer completion is required. Source and destination paths must be safe relative paths, symlink sources are rejected, destination collisions are rejected, and local plus artifact inputs share `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes`. If the inputs cannot be prepared, the downstream job fails before its script starts.
-
-Choose at most one runtime alias per submission:
-
-```bash
-slurm-agent submit -p slurm-test --apptainer-image pytorch jobs/train.sh
-slurm-agent submit -p slurm-test --venv project-a jobs/train.sh
-```
-
-The CLI runs the script in the selected runtime. Scripts can call `python` directly without activating a venv or launching Apptainer themselves. Submitting with `--venv` reuses the configured environment; it does not create another environment.
-
-List operator-approved environment modules and select one or more aliases in load order:
-
-```bash
-slurm-agent modules
-slurm-agent submit -p slurm-test --module gcc --module cuda jobs/build.sh
-```
-
-`modules` reports only `allowed_modules` aliases. `--module` is repeatable, rejects unknown or duplicate aliases, and is supported for host and virtualenv jobs. Selected modules are loaded before the job script runs. It cannot be combined with `--apptainer-image`; put required software inside the approved image instead.
-
-MPI jobs can bound rank placement and memory per allocated CPU. `--mem` and `--mem-per-cpu` are mutually exclusive; the latter is checked against `max_memory_gb` using `ntasks × cpus-per-task`:
-
-```bash
-slurm-agent submit -p slurm-test -N 2 -n 8 --ntasks-per-node 4 \
-  -c 2 --mem-per-cpu 2G --launcher srun --mpi pmix \
-  --distribution block jobs/mpi.sh
-```
-
-`--launcher single` is the backward-compatible default and executes the payload once even when `--ntasks` is greater than one. `--launcher srun` starts a job step with the validated node/task/CPU placement and optional per-task GPU count. The caller cannot supply raw `srun` flags: MPI modes and `block|cyclic` distributions must be operator-approved. The host `srun` starts each rank and each rank then enters the selected host, virtualenv, or Apptainer runtime. Apptainer MPI still requires the operator to validate the image's PMI/PMIx ABI and cluster integration.
-
-For `srun`, each rank receives a distinct artifact directory below `ranks/$SLURM_PROCID`; this prevents ranks from overwriting the same artifact name. `exec srun` preserves Slurm's aggregate exit status and normal signal/cancellation behavior. Rank output shares the job's Slurm stdout/stderr and may interleave.
-
-GPU resources can be requested by a policy-bounded total, per-node count, per-task count, or operator-defined GRES alias. Choose exactly one form:
-
-```bash
-slurm-agent submit -p slurm-test --gpus 1 --apptainer-image pytorch jobs/train.sh
-slurm-agent submit -p slurm-test -N 2 --gpus-per-node 2 jobs/train.sh
-slurm-agent submit -p slurm-test -n 4 --gpus-per-task 1 jobs/train.sh
-slurm-agent submit -p slurm-test --gres a100x1 --apptainer-image pytorch jobs/train.sh
-```
-
-Per-node and per-task requests are checked both against their own policy caps and the total `max_gpus`. `--exclusive` is accepted only when `allow_exclusive: true`; combine it with bounded per-node `--mem`, not `--mem-per-cpu`, because Slurm may allocate memory for every usable CPU on an exclusive node.
-
-Select operator-approved account, QOS, node constraints, included/excluded node lists, or reservations with policy aliases:
-
-```bash
-slurm-agent submit -p slurm-test \
-  --account research --qos standard \
-  --constraint modern-cpu --nodelist gpu-a --exclude maintenance \
-  --reservation workshop \
-  --apptainer-image pytorch jobs/train.sh
-```
-
-`--nodelist` (short form `-w`) maps an alias through `allowed_nodelists` before passing the resulting hostlist to `sbatch`. For example, `gpu-a: 'gpu[01-02]'` permits that controlled hostlist while rejecting raw node names and unknown aliases.
-
-`--exclude` (short form `-x`) similarly maps an alias through `allowed_exclude_nodelists` before passing the controlled exclusion hostlist to `sbatch`.
-
-`--gres` never accepts a raw Slurm GRES expression. The CLI maps the alias through `allowed_gres` before constructing `sbatch`.
-
-Submit a job array with Slurm indexes, ranges, optional steps, and a concurrency cap:
-
-```bash
-slurm-agent submit -p slurm-test --array '0-99%10' jobs/process.sh
-slurm-agent submit -p slurm-test --array '1,3,5-15:2%4' jobs/process.sh
-```
-
-Each array task receives `SLURM_ARRAY_TASK_ID`. The expanded task count must not exceed `max_array_tasks`; its explicit or implied concurrency must not exceed `max_array_concurrency`. Therefore an array larger than the concurrency policy must include a `%CONCURRENCY` cap. The JSON response includes the normalized task count and concurrency. Use task IDs such as `12345_7` with per-task `status`, `usage`, `wait`, `logs`, `artifact`, or `cancel`; cancelling the parent `12345` cancels the owned whole array.
-
-Submit a job after policy-approved conditions on owned jobs:
-
-```bash
-slurm-agent submit -p slurm-test --dependency afterok:12345 jobs/train.sh
-slurm-agent submit -p slurm-test --dependency afterok:12345:12346,afternotok:12347 jobs/finalize.sh
-```
-
-Dependency clauses are combined with AND. OR (`?`), offsets, arbitrary expressions, cross-user references, disallowed types, and more than `max_dependency_jobs` references are rejected. `allowed_dependency_types` controls the accepted subset of `after`, `afterany`, `aftercorr`, `afternotok`, `afterok`, and `singleton`. `aftercorr` requires the new submission to be an array; `singleton` requires an explicit `--job-name` so its serialization scope is deliberate.
-
-With the default policy, scripts require an approved Apptainer alias and run inside the selected image. The workspace and inputs are read-only; save downloadable outputs through `SLURM_AGENT_ARTIFACT_DIR`. A script can invoke its application directly:
-
-```bash
-#!/bin/sh
-set -eu
-python train.py "$@"
-```
-
-The script must be valid UTF-8, begin with a shebang, fit the policy size limit, and contain no `#SBATCH` directives. Scheduler resources must be expressed through CLI options. Virtualenv-only or direct host execution is not a security sandbox and is available only when an operator sets `require_apptainer_for_generated_scripts: false`.
-
-Other operations:
-
-```bash
-slurm-agent policy
-slurm-agent cluster-info
-slurm-agent nodes --partition slurm-test --state idle
-slurm-agent nodes --feature zen4-only
-slurm-agent list --state PENDING,RUNNING --partition slurm-test --limit 50
-slurm-agent list --name train --account research --sort priority_desc --array-view expanded
-slurm-agent history --days 7 --state COMPLETED,FAILED --limit 50
-slurm-agent history --since 2026-10-01T00:00:00 --until 2026-10-08T00:00:00 \
-  --partition slurm-test --name train --account research --sort end_time_desc
-slurm-agent fairshare
-slurm-agent status 12345
-slurm-agent diagnose 12345
-slurm-agent usage 12345
-slurm-agent wait 12345 --timeout 3600 --poll-interval 10
-slurm-agent logs 12345 --stream stdout --tail 200
-slurm-agent artifact 12345 --path results/model.bin
-slurm-agent cancel 12345
-slurm-agent hold 12345
-slurm-agent release 12345
-slurm-agent requeue 12345
-slurm-agent update 12345 --time 02:00:00 --array-concurrency 8
-slurm-agent update 12345 --dependency afterok:12344
-slurm-agent signal 12345 --signal USR1 --scope batch
-slurm-agent artifacts 12345
-slurm-agent artifacts 12345 --download
-slurm-agent artifacts 12345 --download --prefix airfoil_unsteady/VTK
-slurm-agent artifact 12345 --path results/model.bin --force
-```
-
-`policy` returns the validated effective policy, including loader defaults, as JSON. It is read-only: the CLI does not provide a policy mutation interface. `cluster-info` returns partition-level availability, time limit, node state, CPU counts, and configured GRES only for `allowed_partitions`. `nodes` returns node state, CPU state, total/allocated/free memory, configured/used GRES, available/active features, temporary disk, and unavailable reason fields. `free_mib` is an informational OS report and is not scheduler-available memory. Node queries may be narrowed by an allowed partition, a supported node state, or a policy constraint alias that resolves to one concrete feature.
-
-`list` remains fixed to the configured SSH user and supports bounded state, allowed partition, safe exact job name, account alias, sort, limit, and expanded/summary array views. `max_list_jobs` caps the result count. `history` adds the same partition/name/account filtering, comma-separated states, sorting, array views, and either bounded `--days` or an explicit `--since`/`--until` pair. Explicit timestamps use `YYYY-MM-DDTHH:MM:SS` in the Slurm cluster's local time. `--days` and explicit timestamps are mutually exclusive.
-
-Active `list` and `status` results include available scheduling diagnostics such as pending reason, priority, actual or expected start time, submit time, time limit/remaining, allocated nodes, CPU/node counts, account, QOS, and reservation. For a pending job, `start_time` is Slurm's estimate and may be unavailable when the cluster does not use backfill scheduling. Completed `status` records return the corresponding retained accounting fields.
-
-`diagnose JOB_ID` verifies ownership, combines bounded `squeue`/`sacct`, `scontrol show job`, and (for pending jobs) `sprio` queries, and returns requested resources, eligible/dependency fields, stable finding codes, and multifactor priority components. If `sprio` is unavailable or the cluster does not use multifactor priority, diagnosis still succeeds with `priority.available: false`. Findings classify only data reported by Slurm and do not claim an exact start time.
-
-`hold`, `release`, and `requeue` verify ownership before invoking the matching `scontrol` operation. A parent array ID applies to the whole owned array; an explicit task ID applies only to that task. `release` cannot remove an administrator hold. `requeue` restarts the batch script from the beginning with the same job ID.
-
-`update` exposes only time limit, dependency, and array concurrency changes. It applies the same policy bounds as submission, verifies the target job and every referenced dependency job are owned by the configured user, and does not expose generic `scontrol update` fields.
-
-`signal` verifies ownership and accepts only names in `allowed_signals`. Scope `steps` is the default, `batch` signals only the batch step, and `full` includes the batch script and child processes. Destructive uncatchable signals such as `KILL` and `STOP` cannot be placed in the policy allowlist.
-
-`fairshare` returns the configured user's `sshare` values, including account, shares, usage, fair-share factors, and TRES minutes. It requires Slurm accounting/fair-share data to be available and rejects unexpected rows for another user.
-
-`wait` polls the owned job until it reaches a terminal state. If its bounded timeout expires, it returns `ok: true`, `terminal: false`, `timed_out: true`, and the last observed job state. `terminal: true` means the job has stopped, not necessarily that it succeeded; callers must inspect `job.state` and `job.exit_code`.
-
-`history` uses one bounded accounting query and returns allocation records only for the configured SSH user. Time windows and result counts are capped by `max_history_days` and `max_history_jobs`; `--state` accepts one to eight supported Slurm job states.
-
-`usage` verifies ownership and returns allocation/step accounting including CPU time, peak RSS/VM size, disk I/O, requested and allocated TRES, and exit status. CPU efficiency is `TotalCPU / (ElapsedRaw × AllocCPUS)`. Memory efficiency compares the largest reported step `MaxRSS` with the requested memory after applying Slurm's per-CPU (`c`) or per-node (`n`) scope; it is an estimate for multi-task jobs. An efficiency field is omitted when its inputs are unavailable. For non-pending active jobs, `live_steps` comes from `sstat`; `live_available: false` means live metrics were unavailable, while accounting data remains valid.
-
-Use `logs JOB_ID --stream stdout` or `--stream stderr` to read output from jobs submitted through this CLI. For an array task, use its explicit ID, such as `12345_7`. Output is bounded by `max_log_lines` and `max_log_bytes`. Logs from jobs submitted outside this CLI may be unavailable.
-
-### Job artifacts
-
-`submit` supplies the job-specific `SLURM_AGENT_ARTIFACT_DIR` to the payload. A job places downloadable files directly below it:
-
-```bash
-artifact_dir="$SLURM_AGENT_ARTIFACT_DIR"
-mkdir -p "$artifact_dir/results"
-cp model.bin "$artifact_dir/results/model.bin"
-```
-
-The controlled download command is:
-
-```bash
-slurm-agent artifacts 12345
-slurm-agent artifact 12345 --path results/model.bin
-slurm-agent artifacts 12345 --download
-slurm-agent artifacts 12345 --download --prefix airfoil_unsteady/VTK
-```
-
-`artifacts` lists the owned job's regular files as `{path, bytes}` records, up to `max_artifact_files` and the response-size limit. Linked paths and files on other filesystems are excluded.
-
-`artifact` downloads one owned job's file, bounded by `max_artifact_bytes`, to `SLURM_LOCAL_ARTIFACTS/12345/results/model.bin`. Read the destination from `artifact.local_path`; there is no output-path option. Existing files are preserved unless `--force` is supplied. Only regular files can be replaced, and the old file remains intact until the new download passes checksum verification.
-
-`artifacts --download` saves a `tar.gz` below `SLURM_LOCAL_ARTIFACTS/<job-id>`; read its destination from `bundle.local_path`. Whole-job bundles use `artifacts.tar.gz`. Bundles contain regular files only, exclude linked paths and other filesystems, and are bounded by `max_artifact_bytes` and the configured timeout. They can include more files than an artifact listing. If a separate SFTP endpoint is configured, it must expose the same remote workspace path.
-
-`--prefix RELATIVE_DIRECTORY` downloads one subdirectory while preserving that prefix inside the archive. It is valid only with `--download`; traversal, absolute paths, and directories reached through symlinks are rejected. Read the resulting filename from `bundle.local_path`. Bundle downloads have the same `--force` behavior as single-file downloads.
-
-Every download is verified with SHA-256. A mismatch returns `ARTIFACT_CHECKSUM_MISMATCH` and preserves any previous destination.
-
-Selected fields from successful downloads:
-
-```json
-{"ok":true,"artifact":{"job_id":"12345","local_path":"/var/lib/slurm-agent/artifacts/12345/results/model.bin","bytes":1048576,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","overwritten":false}}
-```
-
-```json
-{"ok":true,"bundle":{"job_id":"12345","format":"tar.gz","prefix":"airfoil_unsteady/VTK","local_path":"/var/lib/slurm-agent/artifacts/12345/artifacts-VTK-a1b2c3d4.tar.gz","bytes":2097152,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","overwritten":false}}
-```
-
-## Exit codes
-
-| Code | Meaning |
-|---:|---|
-| 0 | success |
-| 1 | configuration or general failure |
-| 2 | invalid arguments |
-| 3 | policy/path denial |
-| 4 | SSH, host verification, or timeout failure |
-| 5 | Slurm operation failure |
-| 6 | job/log not found |
-| 7 | job ownership denied |
-
-Errors retain a stable machine-readable category and code. `POLICY_DENIED` means the request was rejected by an operator policy or path boundary and corresponds to process exit code 3:
-
-```json
-{"ok":false,"error":{"category":"POLICY_DENIED","code":"PARTITION_NOT_ALLOWED","message":"Partition gpu is not permitted."}}
-```
-
-If a remote Slurm command fails, the error object also includes a sanitized `slurm_message` from remote stderr when one is available. It is limited to 4096 UTF-8 bytes; `slurm_message_truncated: true` indicates that additional output was omitted. Raw Slurm stderr is not written to the audit log.
-
-## Security model and limitations
-
-- Remote operations are limited to the CLI's supported commands and options. Callers cannot provide arbitrary remote commands or shell fragments.
-- Job IDs, array specifications, dependencies, partition names, script segments, job names, resource units, and times use strict grammars. Unknown flags and duplicate non-repeatable flags are rejected; repeated inputs must resolve to unique destinations.
-- Runtime and scheduler selection accepts only policy-defined logical aliases. Apptainer images must resolve to regular files; virtual environments must contain an executable `bin/python`. Raw runtime paths, account/QOS/constraint/reservation values, image URIs, bind mounts, and caller-provided commands are unavailable.
-- Agent scripts come only from `SLURM_LOCAL_JOB_WORKSPACE`; symlinks, traversal, oversized files, invalid UTF-8, missing shebangs, and embedded `#SBATCH` directives are rejected.
-- Submission inputs also come only from `SLURM_LOCAL_JOB_WORKSPACE`; absolute/traversal paths, symlinks in any path component, hard links, special files, duplicates, and policy limit violations are rejected.
-- The CLI manages remote upload destinations and submits the job only after all required uploads succeed.
-- `single` remains the default launcher. `srun` uses only the operator-configured executable and validated task placement, MPI, and distribution fields; no raw launcher arguments are exposed.
-- The batch environment exports only controlled `SLURM_AGENT_*` values, not the complete SSH process environment.
-- `cancel`, `hold`, `release`, `requeue`, `update`, `signal`, `status`, `diagnose`, `usage`, `wait`, `logs`, `artifacts`, and `artifact` confirm that Slurm reports the configured user as owner. Dependency references receive the same ownership check before submission or update. `list`, `history`, and `fairshare` fix their queries to that user and reject unexpected cross-user rows.
-- Remote scripts and logs are restricted to the configured workspace.
-- Artifact downloads use the configured SFTP connection and require successful SHA-256 verification. Existing local files are preserved unless `--force` is supplied; only regular files can be replaced.
-- Audit records never contain private keys, credentials, command stderr, or environment values.
-- The remote host needs Bash, GNU-compatible `realpath`, `test`, `mkdir`, `rm`, `cp`, `mv`, `head`, `wc`, `tail`, `find`, `tar`, and `sha256sum`, plus `sbatch`, `squeue`, `sacct`, `scancel`, `scontrol`, `sinfo`, `sprio`, `sshare`, and `sstat` in its non-interactive PATH. `srun` is additionally required at `SLURM_REMOTE_SRUN_PATH` when that launcher is enabled. `sprio` may return no factors on clusters without multifactor priority; this is a supported diagnose degradation.
-- Cluster-wide enforcement still belongs in Slurm configuration such as account/QOS limits and `job_submit` policy; the CLI policy is an additional capability boundary, not a replacement for scheduler controls.
-- Completed-job lookup depends on Slurm accounting (`sacct`) retention and permissions. If no allocation record is visible, the CLI reports `JOB_NOT_FOUND`.
-- Live resource metrics depend on Slurm's `jobacct_gather` support. If `sstat` is unavailable for a running job, `usage` returns accounting data with `live_available: false`.
-- SSH certificates, encrypted private keys requiring an interactive passphrase, wildcard/hashed `known_hosts` entries, dependency OR/offset expressions, and federation IDs are not supported.
-- Uploaded job files are retained after submission; operators should configure a storage retention policy.
-
-## Development
-
-```bash
-npm run lint
-npm run typecheck
-npm test
-npm run test:coverage
-npm run test:integration
-npm run build
-```
-
-Coverage reports are written to `coverage/`. The coverage run enforces minimum
-project-wide thresholds of 80% for statements, functions, and lines, and 75%
-for branches. Additional area thresholds protect the policy, session, Slurm,
-and transport security boundaries from being hidden by the project-wide total.
-Open `coverage/index.html` for the detailed local report.
-
-## GitLab CI
-
-[`.gitlab-ci.yml`](.gitlab-ci.yml) runs for branches, tags, and merge requests. Linting, type checking, and coverage-enforced tests run in parallel on Node.js 22; GitLab receives a Cobertura coverage report, and the package job starts only after all three pass and retains `dist/` plus the npm tarball for seven days.
-
-The Pages build keeps repository URLs out of the committed Archify files and
-injects them at build time. GitLab CI uses `CI_PROJECT_URL` and
-`CI_COMMIT_SHA`; GitHub Actions uses `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`,
-and `GITHUB_SHA`. For a local build, provide the equivalent values explicitly:
-
-```bash
-ARCHIFY_REPOSITORY_URL=https://github.com/OWNER/REPOSITORY \
-ARCHIFY_REPOSITORY_PROVIDER=github \
-ARCHIFY_REPOSITORY_REVISION=$(git rev-parse HEAD) \
-npm run build:pages
-```
-
-Tests cover traversal, absolute paths, remote/local symlink escape, shell metacharacters/control characters, unexpected commands, Slurm argument injection, resource limits, partition denial, ownership denial, fixed log/artifact paths, parsers, and output construction. Component tests use typed transports from `tests/support`; persistent-session tests also exercise a real child process and Unix socket. No live cluster is required.
-
-`npm run test:integration` builds the packaged CLI and starts an isolated,
-unprivileged SSH server on a random local port with temporary host/client keys,
-a real SFTP subsystem, and fake Slurm executables. It exercises CLI subprocess,
-SSH/SFTP, persistent-session, lifecycle, artifact, audit, and failure boundaries
-without requiring a Slurm cluster or elevated container capabilities.
+| `SLURM_SFTP_HOST` | `SLURM_SSH_HOST` | Transfer hostname |
+| `SLURM_SFTP_PORT` | `SLURM_SSH_PORT` | Transfer port |
+| `SLURM_SFTP_USER` | `SLURM_SSH_USER` | Transfer account; authentication method is inherited |
+| `SLURM_SFTP_KNOWN_HOSTS` | `SLURM_SSH_KNOWN_HOSTS` | Transfer host verification file |
+| `SLURM_SFTP_HOST_FINGERPRINT` | SSH fingerprint only for the same host and port | Verified transfer host fingerprint |
+
+### Workspaces, policy and runtimes
+
+| Variable | Required / default | Purpose |
+|---|---|---|
+| `SLURM_REMOTE_WORKSPACE` | Required | Shared absolute workspace on login, transfer and compute nodes |
+| `SLURM_LOCAL_JOB_WORKSPACE` | Required for submission | Local scripts and input files |
+| `SLURM_LOCAL_ARTIFACTS` | Required for downloads | Local artifact destination directory |
+| `SLURM_POLICY_PATH` | `./slurm-agent-policy.yaml` | Operator-controlled policy file |
+| `SLURM_AUDIT_LOG` | stderr | Local audit JSONL destination |
+| `SLURM_REMOTE_APPTAINER_PATH` | `/usr/bin/apptainer` | Remote Apptainer executable |
+| `SLURM_REMOTE_SRUN_PATH` | `/usr/bin/srun` | Remote task launcher |
+| `SLURM_REMOTE_MODULECMD_PATH` | `/usr/bin/modulecmd` | Remote Environment Modules/Lmod executable |
+| `SLURM_REMOTE_PYTHON_PATH` | `/usr/bin/python3` | Python 3.8+ for runtime preparation |
+| `SLURM_DISCOVERY_IMAGE_ROOTS` | Remote workspace | Colon-separated absolute image search directories |
+| `SLURM_DISCOVERY_VIRTUALENV_ROOTS` | Remote workspace | Colon-separated absolute Python environment search directories |
+
+Job scripts receive `SLURM_AGENT_INPUT_DIR` and `SLURM_AGENT_ARTIFACT_DIR` for inputs and outputs. Their usage is covered in [submission](skills/agent-slurm-cli/references/submission.md) and [artifacts](skills/agent-slurm-cli/references/artifacts.md).
+
+## Commands
+
+Run `slurm-agent --help` for syntax and options. Operational commands return one JSON object on stdout; audit output is separate. See [responses and errors](skills/agent-slurm-cli/references/responses-and-errors.md) for result and exit-code handling.
+
+| Command | Purpose |
+|---|---|
+| `--help` / `--version` | Show help or installed version |
+| `session open` / `status` / `close` / `answer` | Manage a persistent connection and authentication challenges |
+| `discover cluster` / `modules` / `associations` / `runtimes` / `images` / `mpi` / `virtualenvs` | Inventory resources for initial setup and policy planning |
+| `policy` | Inspect effective policy |
+| `image pull ALIAS` | Prepare an approved Apptainer image |
+| `venv create ALIAS` | Create an approved Python environment |
+| `submit [OPTIONS] SCRIPT [ARGS...]` | Submit a workspace-relative script |
+| `cluster-info` | Inspect allowed partitions |
+| `modules` | List approved module aliases |
+| `nodes` | Inspect node resources and availability |
+| `list` | List active jobs |
+| `history` | Query job history |
+| `fairshare` | Inspect the configured user's fair-share data |
+| `status JOB_ID` | Get job state |
+| `diagnose JOB_ID` | Inspect scheduling reasons |
+| `usage JOB_ID` | Get resource usage and efficiency |
+| `wait JOB_ID` | Wait for a terminal state within a timeout |
+| `cancel JOB_ID` | Cancel a job |
+| `hold JOB_ID` / `release JOB_ID` | Apply or release a user hold |
+| `requeue JOB_ID` | Restart a job through requeue |
+| `update JOB_ID` | Change time, dependency or array concurrency |
+| `signal JOB_ID --signal NAME` | Send an approved signal |
+| `logs JOB_ID` | Read bounded stdout or stderr |
+| `artifacts JOB_ID` | List artifacts or download a bundle |
+| `artifact JOB_ID --path PATH` | Download one artifact |
+
+## Documentation
+
+- [Skill and operation guides](skills/agent-slurm-cli/SKILL.md): setup, command inputs, steps, outputs and error handling.
+- [Nano4 setup example](examples/nano4/nano4-setup.md) and [environment template](examples/nano4/nano4.env.example).
+- [Implementation and development](docs/README.md): architecture, internal workflows, tests and roadmap.
