@@ -49,6 +49,16 @@ describe("runtime preparation over SSH", () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.json).toMatchObject({ ok: true, runtime: { alias: "analysis", kind: "virtualenv", requested_packages: [] } });
     expect(existsSync(join(cluster.workspace, "venvs/analysis/bin/python"))).toBe(true);
+    const discovered = cluster.run(["discover", "virtualenvs"], {
+      ...settings, SLURM_POLICY_PATH: join(cluster.root, "missing-policy.yaml"),
+      SLURM_DISCOVERY_VIRTUALENV_ROOTS: join(cluster.workspace, "venvs"),
+    });
+    expect(discovered.status, discovered.stderr).toBe(0);
+    expect(discovered.json).toMatchObject({
+      ok: true, complete: true,
+      virtualenvs: [{ path: join(cluster.workspace, "venvs/analysis"), python_path: join(cluster.workspace, "venvs/analysis/bin/python") }],
+    });
+    expect(JSON.stringify(discovered.json.virtualenvs)).not.toContain(".slurm-agent-runtime-");
     const submitted = cluster.run(["submit", "-p", "test", "--venv", "analysis", "jobs/integration.sh"], settings);
     expect(submitted.status, submitted.stderr).toBe(0);
     expect(submitted.json).toMatchObject({ ok: true, job_id: "12345" });

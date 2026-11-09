@@ -90,7 +90,7 @@ export SLURM_SFTP_KNOWN_HOSTS=/etc/slurm-agent/known_hosts
 
 For Nano4, use `nano4.nchc.org.tw:22` for `SLURM_SSH_*` and `nano4.nchc.org.tw:2222` for `SLURM_SFTP_*`. Both endpoints must expose the configured `/home` or `/work` path. The known-hosts file must contain entries for both `nano4.nchc.org.tw` and `[nano4.nchc.org.tw]:2222`.
 
-For a step-by-step Nano4 setup with manual SSH/SFTP verification, OpenClaw skill installation, `.env`, connection testing, and policy planning from discovery, see [examples/nano4-setup.md](examples/nano4-setup.md) and its [`.env` template](examples/nano4.env.example).
+For a step-by-step Nano4 setup with manual SSH/SFTP verification, OpenClaw skill installation, `.env`, connection testing, and policy planning from discovery, see the [Nano4 setup guide](examples/nano4/nano4-setup.md) and its [`.env` template](examples/nano4/nano4.env.example).
 
 ### Supported SSH authentication scenarios
 
@@ -159,9 +159,9 @@ slurm-agent list
 slurm-agent session close
 ```
 
-`session open` starts an owner-only local worker that holds the verified SSH connection. Repeating `session open` for the same SSH/SFTP connection identity is idempotent and returns `reused: true`. Ordinary commands automatically prefer a healthy open session. Automatic authentication modes use a one-shot connection when no session is open; manual keyboard-interactive mode requires an open, ready session.
+`session open` keeps the SSH connection available for subsequent commands. Repeating it for the same connection settings returns `reused: true`. Ordinary commands automatically use an available session. Automatic authentication modes connect on demand when no session is open; manual keyboard-interactive mode requires an open, ready session.
 
-The session identity is derived from the configured host, port, user, authentication mode, and host-verification settings. It never contains the password, private-key contents, or an OTP. If a separately configured SFTP endpoint exists, one logical session owns both the command SSH connection and the transfer connection, and `session open` authenticates both before reporting `ready`.
+If a separate SFTP endpoint is configured, `session open` authenticates both connections before reporting `ready`.
 
 Persistent sessions expire after 30 idle minutes or 8 hours of total lifetime by default. A successful remote operation refreshes only the idle deadline. Configure bounded custom values in the trusted runtime environment:
 
@@ -171,7 +171,7 @@ export SLURM_SSH_SESSION_MAX_LIFETIME_MS=28800000
 export SLURM_SSH_SESSION_DIR=/run/user/$(id -u)/slurm-agent
 ```
 
-`SLURM_SSH_SESSION_DIR` must be an absolute, owner-only local directory; its default is an owner-specific directory below the operating system temporary directory. Session sockets and metadata are owner-only, and live SSH state is never written to disk. A worker restart, host restart, server disconnect, idle expiry, or maximum-lifetime expiry ends the session. If a session is already unavailable before a command is dispatched, the command safely falls back to the normal one-shot connection. If connectivity is lost after dispatch, the command returns `SESSION_LOST` and is not automatically retried, preventing duplicate mutations such as submit or cancel.
+`SLURM_SSH_SESSION_DIR` must be an absolute, owner-only local directory; normally its default is sufficient. A restart, disconnect or timeout can end the session. If connectivity is lost during an operation, the command returns `SESSION_LOST`. Check the result before retrying a submission or other state-changing command.
 
 `SLURM_SSH_KNOWN_HOSTS` must contain a plain hostname entry (or `[host]:port` for a non-default port). Hashed hostnames are not parsed. As an alternative, set `SLURM_SSH_HOST_FINGERPRINT` to a pinned `SHA256:...` host-key fingerprint. One of these verification methods remains mandatory for every authentication mode; insecure host-key checking is not available. A separate SFTP endpoint is checked against `SLURM_SFTP_KNOWN_HOSTS` (which defaults to the SSH known-hosts file) or `SLURM_SFTP_HOST_FINGERPRINT`. An SSH fingerprint is inherited only when SSH and SFTP use the same host and port.
 
@@ -235,16 +235,16 @@ Aliases are accepted from the CLI; raw image, virtualenv, module, GRES, account,
 
 ### Cluster path visibility
 
-`slurm-agent` submits from the login node, but the trusted runner and payload execute on a compute node. Configure remote paths with the following visibility:
+`slurm-agent` submits from the login node, while jobs execute on compute nodes. Configure remote paths with the following visibility:
 
 | Path | Required visibility | Reason |
 |---|---|---|
-| `SLURM_REMOTE_WORKSPACE` | Must be a shared filesystem mounted at the same absolute path on the login node and every eligible compute node | It contains `.slurm-agent/submissions`, logs, and artifacts. Compute nodes read the staged payload and write logs/artifacts; the login node later reads or downloads them. |
-| `allowed_apptainer_images.*` | Must resolve to the same image at the same absolute path on the login node and every eligible compute node | The login node validates the image, while the compute node executes it with NVIDIA GPU support (`--nv`). A shared filesystem is recommended; an identically replicated image also works. |
-| `allowed_virtualenvs.*` | Must resolve to the same environment at the same absolute path on the login node and every eligible compute node | The login node validates `bin/python`, while the compute node runs the environment. A shared filesystem is recommended; an identical installation on every node also works. |
+| `SLURM_REMOTE_WORKSPACE` | Must be a shared filesystem mounted at the same absolute path on the login node and every eligible compute node | Jobs need access to their scripts, inputs, logs and artifacts. |
+| `allowed_apptainer_images.*` | Must provide the same image at the same absolute path on the login node and every eligible compute node | The selected image must be available where the job runs. |
+| `allowed_virtualenvs.*` | Must provide the same environment at the same absolute path on the login node and every eligible compute node | The selected Python environment must be available where the job runs. |
 | `SLURM_REMOTE_APPTAINER_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node | It may be installed locally on each node and does not itself need to be on shared storage. |
-| `SLURM_REMOTE_SRUN_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node when `srun` is enabled | The trusted runner invokes this operator-configured executable; callers cannot choose its path or flags. |
-| `SLURM_REMOTE_MODULECMD_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node when modules are selected | The trusted runner evaluates environment changes emitted by this operator-controlled Environment Modules/Lmod executable. Modulefiles reachable through approved aliases are part of the trusted cluster configuration. |
+| `SLURM_REMOTE_SRUN_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node when `srun` is enabled | Required for `--launcher srun`. |
+| `SLURM_REMOTE_MODULECMD_PATH` | Must be executable at the same absolute path on the login node and every eligible compute node when modules are selected | Required for module discovery and `--module`. |
 
 Typical shared filesystems include NFS, Lustre, GPFS, and BeeGFS. A directory local only to the login node, such as its private `/tmp`, is not suitable for `SLURM_REMOTE_WORKSPACE` or a non-replicated runtime alias. The CLI can validate remote paths only on the login node before submission, so a missing compute-node mount may not be detected until the job starts.
 
@@ -270,7 +270,7 @@ slurm-agent discover virtualenvs
 
 `cluster` returns all Slurm-visible partition summaries and a compact node inventory: node name, partition, state, total CPUs, total memory, configured GRES, and available features. Transient allocation, free-memory, GRES-usage, and drain-reason fields are intentionally excluded; use the policy-scoped `nodes` command for those operational details. `modules` invokes the configured Environment Modules/Lmod executable in terse mode and returns the live module catalog. `associations` reports the configured user's Slurm accounts, partitions, QOS values, and visible reservations; unavailable optional accounting data is returned as a warning. `runtimes` checks the configured Apptainer, srun, and modulecmd paths. Discovery is bounded and structured but is intentionally independent of policy. The Agent can use this inventory and the user's requirements to propose policy; the CLI does not generate or modify policy automatically.
 
-`mpi` invokes the configured `srun --mpi=list`, reads its stdout and stderr, and returns `modes` plus `policy_compatible_modes` (the subset accepted by this CLI's policy schema). It also reads `MpiDefault` from `scontrol show config` as `configured_default_mode`. An unset or unavailable default is `null`; an unavailable query produces a warning. This is the configured Slurm default, not an environment-variable override. A failed, unrecognized, or truncated plugin list fails discovery. See the [Slurm MPI guide](https://slurm.schedmd.com/mpi_guide.html) for the underlying plugin inventory. Discovery does not validate MPI library/image ABI compatibility or launch a job.
+`mpi` returns available `modes`, `policy_compatible_modes` accepted by the CLI, and the Slurm `configured_default_mode`. An unset or unavailable default is `null`; unavailable information produces a warning. Use `policy_compatible_modes` when choosing MPI policy entries. Discovery does not validate MPI library/image compatibility or launch a job.
 
 `images` and `virtualenvs` search `SLURM_REMOTE_WORKSPACE` by default. Operators can configure separate colon-separated lists of up to 16 safe absolute directories in the trusted environment:
 
@@ -281,9 +281,9 @@ slurm-agent discover images
 slurm-agent discover virtualenvs
 ```
 
-`images` returns readable regular `.sif`, `.simg`, and `.img` filename candidates with `path` and `size_bytes`; extensions are case-insensitive. Image format and contents are not inspected. `virtualenvs` returns directories containing `pyvenv.cfg` or `conda-meta`, plus a regular, executable `bin/python` (which may be a symlink). Each entry contains `path` and `python_path`. Environments are not activated and Python is not executed; versions, installed packages and application compatibility remain unverified. The scanner stops descending into a matched environment.
+`images` returns `.sif`, `.simg`, and `.img` candidates with `path` and `size_bytes`. `virtualenvs` returns Python/Conda environment paths with `python_path`. Use the returned paths when configuring runtime aliases. These commands list candidates; they do not test image contents, installed packages or application compatibility.
 
-Both inventories report `scope: "login_node"`, configured `search_roots`, canonical `searched_roots`, `max_depth: 4`, `complete`, and `warnings`. The configured root is depth 0. Each root is canonicalized; filesystem-root searches are rejected and child symlinks are not followed. Paths unsupported by the policy schema are omitted with a warning. Missing/inaccessible roots or directory traversal errors preserve partial results with `complete: false`. Empty successful searches return an empty list. `complete: true` only describes the bounded search, not paths below the depth limit or behind symlinks. Each search has a 1 MiB output limit and the total inventory is limited to 1000 candidates; exceeding either limit fails discovery and requires narrower roots. Remote commands also use `SLURM_COMMAND_TIMEOUT_MS`. Inventory paths are candidates for operator-chosen policy aliases; compute-node visibility and runtime compatibility still require separate validation.
+Both inventories describe the login node and report `complete` and `warnings`. Searches cover up to four levels below the configured directories and at most 1000 candidates. Select more specific search directories if results exceed the limits or an environment is stored deeper. `complete: false` indicates partial results; `complete: true` applies only to the bounded search. An empty list means no candidates were found in that scope. Compute-node access and application compatibility still require separate validation.
 
 ### Prepare remote images and virtualenvs
 
@@ -294,7 +294,7 @@ slurm-agent image pull python
 slurm-agent venv create analysis
 ```
 
-`image pull` uses the configured Apptainer executable to pull a tagged or digest-pinned `docker://` or `oras://` reference into a SIF file. `venv create` uses the configured Python to create a new venv and install its approved package pins. Restoring an environment means recreating it from those pins at a new policy destination; the command does not extract or relocate an existing venv archive. Python documents why [venvs should be recreated at their destination](https://docs.python.org/3/library/venv.html#how-venvs-work).
+`image pull` downloads a tagged or digest-pinned `docker://` or `oras://` image as a SIF file. `venv create` creates a Python environment and installs its approved package versions. An environment can be recreated from those package pins at a new policy destination. Existing HPC environments can be used directly through `allowed_virtualenvs`; they do not need to be recreated.
 
 Add recipes and explicit limits to the protected policy before use:
 
@@ -313,17 +313,17 @@ max_runtime_files: 100000
 
 Every recipe must match a destination alias in the corresponding runtime map. Image destinations must end in `.sif`; credentials in source URIs are rejected. Image digests are preferable when an immutable source is required. Virtualenv recipes accept up to 128 explicit `name==version` pins, including extras and local versions; an empty list creates an environment with Python and pip. URLs, local packages, arbitrary requirements files and caller-provided tool flags are not accepted. Pip uses its isolated mode, PyPI's HTTPS index and wheels only; source builds are disabled. Trusted system pip configuration may still apply. Dependencies are resolved by pip, so pin transitive dependencies too when reproducibility matters. See [pip install options](https://pip.pypa.io/en/stable/cli/pip_install/).
 
-Both commands require `SLURM_REMOTE_PYTHON_PATH` (default `/usr/bin/python3`, Python 3.8+). Virtualenv creation requires that Python's `venv`/`ensurepip` support. Image pulls additionally require `SLURM_REMOTE_APPTAINER_PATH`. Registry authentication must already be configured for the remote SSH account; the CLI does not accept registry credentials or interactive login flags. These operations use login-node network access and run synchronously without submitting a Slurm job. Configure `SLURM_COMMAND_TIMEOUT_MS` appropriately for downloads (for example `600000`, the supported maximum); the helper stops its child process group before that deadline where possible.
+Both commands require `SLURM_REMOTE_PYTHON_PATH` (default `/usr/bin/python3`, Python 3.8+). Virtualenv creation requires that Python's `venv`/`ensurepip` support. Image pulls additionally require `SLURM_REMOTE_APPTAINER_PATH`. Registry authentication must already be configured for the remote SSH account; the CLI does not accept registry credentials or interactive login flags. These operations use login-node network access and run synchronously without submitting a Slurm job. Configure `SLURM_COMMAND_TIMEOUT_MS` appropriately for downloads, up to `600000` (10 minutes).
 
-Preparation is disabled by default: recipe maps are empty and both runtime limits default to zero. `max_runtime_bytes` bounds the completed runtime's file/symlink bytes, and `max_runtime_files` bounds its filesystem entries, including directories. Limits are checked before publication; they are not disk quotas for downloads, unpacking or temporary files. Base Python and libraries reached through symlinks are not counted. The remote account needs space for temporary downloads as well as the final runtime.
+Preparation is disabled by default: recipe maps are empty and both runtime limits default to zero. `max_runtime_bytes` limits the completed runtime's size; `max_runtime_files` limits its file and directory entries. Allow additional disk space for downloading and installation.
 
-Existing files, directories and symlinks are never overwritten. A completed image is published atomically, and its response includes a SHA-256 checksum. A venv is created at a permanent private sibling path, then published through a symlink at its policy destination so installed script shebangs keep working. Both the symlink and its target must remain accessible on compute nodes; do not rename or delete the returned `resolved_path`. Discovery can report this physical environment path under the configured search root. Normal failures remove the new staging area without changing an existing runtime. A lost SSH response or abrupt process termination can leave an uncertain result or staging data; inspect before retrying.
+Existing runtime destinations are never overwritten. If `RUNTIME_ALREADY_EXISTS` is returned, use the existing environment or choose a new policy destination. If the connection is lost during preparation, check the result before retrying.
 
-Success returns `runtime` with the alias, kind, configured path, actual path, resolved path, byte/entry counts, source or requested package pins, and `scope: "login_node"`. It does not certify compute-node visibility, MPI ABI compatibility or application behavior. Policy and trusted environment files are not modified by these commands.
+On success, `runtime` identifies the prepared alias, its configured path, size and source or requested packages; images also include a SHA-256 checksum. Use that alias with `submit --apptainer-image` or `submit --venv`. Preparation confirms the login-node result; compute-node access and application compatibility still need verification. These commands do not modify policy or trusted environment files.
 
 ### Job submission
 
-Agent-generated scripts are read from `SLURM_LOCAL_JOB_WORKSPACE`, uploaded to a CLI-generated staging directory below `SLURM_REMOTE_WORKSPACE`, and submitted through a trusted runner. The interface follows the safe subset of `sbatch`:
+Place scripts below `SLURM_LOCAL_JOB_WORKSPACE` and pass their relative paths to `submit`. The CLI transfers the required files and submits the job. The interface supports the following subset of `sbatch` options:
 
 ```bash
 slurm-agent submit \
@@ -364,9 +364,9 @@ slurm-agent submit -p slurm-test \
 
 For example, `data/nested/sample.bin` is available at `$SLURM_AGENT_INPUT_DIR/data/nested/sample.bin`. Empty directories are not staged; a directory with no files is rejected. File names must use safe workspace-relative POSIX path segments, and symbolic links, hard links, and special files are rejected. Expanded files count toward the same `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes` policy limits. Directory scans are also bounded to avoid unbounded traversal.
 
-Inputs keep their safe workspace-relative paths below a generated submission `inputs/` directory. The payload reads its input root from `SLURM_AGENT_INPUT_DIR`; Apptainer sees it as read-only `/inputs`. Host and virtualenv runtimes receive the job-specific remote directory, but those modes are not sandboxes: because the payload runs as the same Unix identity, it can modify staged files. Arrays share one staged input bundle. The response and audit event contain only file count, total bytes, and a deterministic manifest SHA-256, not file contents. A failed upload never reaches `sbatch`; an incomplete random staging directory is unusable and may later be removed by the operator's retention policy.
+Read uploaded inputs through `SLURM_AGENT_INPUT_DIR`, keeping their workspace-relative paths. Inputs are read-only in Apptainer; host and virtualenv jobs can modify them. Array tasks share the same inputs. The response reports file counts, sizes and a checksum without including file contents. If uploading fails, the job is not submitted.
 
-Reuse an owned upstream job artifact without exposing the remote workspace layout by combining a dependency with a repeatable artifact input reference:
+Reuse an owned upstream job artifact by combining a dependency with a repeatable artifact input reference:
 
 ```bash
 slurm-agent submit -p slurm-test \
@@ -375,9 +375,9 @@ slurm-agent submit -p slurm-test \
   --apptainer-image pytorch jobs/evaluate.sh
 ```
 
-The format is `JOB_ID:SOURCE_PATH[:DESTINATION_PATH]`. When the destination is omitted it defaults to the source path. The downstream payload reads the copied file below its normal input root, for example `"$SLURM_AGENT_INPUT_DIR/models/model.bin"`; it never needs `/workspace` or `.slurm-agent` paths. Use an explicit array task ID such as `12345_7` to consume one array task's artifacts.
+The format is `JOB_ID:SOURCE_PATH[:DESTINATION_PATH]`. When the destination is omitted it defaults to the source path. Read the file through `SLURM_AGENT_INPUT_DIR`, for example `"$SLURM_AGENT_INPUT_DIR/models/model.bin"`. Use an explicit array task ID such as `12345_7` to consume one array task's artifacts.
 
-Artifact inputs are ownership-checked at submission and copied only when the downstream job starts, so an `afterok` pipeline can be submitted while the producer is still running. Dependencies are not added implicitly: use `afterok` when successful producer completion is required. Source and destination paths must be safe relative paths, symlink sources are rejected, destination collisions are rejected, and local plus artifact inputs share `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes`. Runtime staging failure causes the downstream job to fail before its payload starts.
+Artifact inputs are ownership-checked at submission and copied only when the downstream job starts, so an `afterok` pipeline can be submitted while the producer is still running. Dependencies are not added implicitly: use `afterok` when successful producer completion is required. Source and destination paths must be safe relative paths, symlink sources are rejected, destination collisions are rejected, and local plus artifact inputs share `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes`. If the inputs cannot be prepared, the downstream job fails before its script starts.
 
 Choose at most one runtime alias per submission:
 
@@ -386,6 +386,8 @@ slurm-agent submit -p slurm-test --apptainer-image pytorch jobs/train.sh
 slurm-agent submit -p slurm-test --venv project-a jobs/train.sh
 ```
 
+The CLI runs the script in the selected runtime. Scripts can call `python` directly without activating a venv or launching Apptainer themselves. Submitting with `--venv` reuses the configured environment; it does not create another environment.
+
 List operator-approved environment modules and select one or more aliases in load order:
 
 ```bash
@@ -393,7 +395,7 @@ slurm-agent modules
 slurm-agent submit -p slurm-test --module gcc --module cuda jobs/build.sh
 ```
 
-`modules` reports only `allowed_modules` aliases, not the cluster's unrestricted module tree. `--module` is repeatable, rejects unknown or duplicate aliases, and is supported for host and virtualenv jobs. It cannot be combined with `--apptainer-image`; put required software inside the approved image instead. At job start the trusted runner invokes the configured `modulecmd` and applies its emitted environment changes before executing the payload.
+`modules` reports only `allowed_modules` aliases. `--module` is repeatable, rejects unknown or duplicate aliases, and is supported for host and virtualenv jobs. Selected modules are loaded before the job script runs. It cannot be combined with `--apptainer-image`; put required software inside the approved image instead.
 
 MPI jobs can bound rank placement and memory per allocated CPU. `--mem` and `--mem-per-cpu` are mutually exclusive; the latter is checked against `max_memory_gb` using `ntasks × cpus-per-task`:
 
@@ -452,7 +454,7 @@ slurm-agent submit -p slurm-test --dependency afterok:12345:12346,afternotok:123
 
 Dependency clauses are combined with AND. OR (`?`), offsets, arbitrary expressions, cross-user references, disallowed types, and more than `max_dependency_jobs` references are rejected. `allowed_dependency_types` controls the accepted subset of `after`, `afterany`, `aftercorr`, `afternotok`, `afterok`, and `singleton`. `aftercorr` requires the new submission to be an array; `singleton` requires an explicit `--job-name` so its serialization scope is deliberate.
 
-With the default secure policy, agent-generated scripts require an approved Apptainer alias. The CLI-generated runner forces execution through `--containall` and `--cleanenv`, mounts the remote workspace and staged inputs read-only, and mounts only that job's controlled artifact directory read-write. The agent script does not invoke Apptainer itself:
+With the default policy, scripts require an approved Apptainer alias and run inside the selected image. The workspace and inputs are read-only; save downloadable outputs through `SLURM_AGENT_ARTIFACT_DIR`. A script can invoke its application directly:
 
 ```bash
 #!/bin/sh
@@ -516,7 +518,7 @@ Active `list` and `status` results include available scheduling diagnostics such
 
 `usage` verifies ownership and returns allocation/step accounting including CPU time, peak RSS/VM size, disk I/O, requested and allocated TRES, and exit status. CPU efficiency is `TotalCPU / (ElapsedRaw × AllocCPUS)`. Memory efficiency compares the largest reported step `MaxRSS` with the requested memory after applying Slurm's per-CPU (`c`) or per-node (`n`) scope; it is an estimate for multi-task jobs. An efficiency field is omitted when its inputs are unavailable. For non-pending active jobs, `live_steps` comes from `sstat`; `live_available: false` means live metrics were unavailable, while accounting data remains valid.
 
-Submissions always set output files under `.slurm-agent/logs` in the real remote workspace. Regular jobs use `%j.out`/`%j.err`; arrays use `%A_%a.out`/`%A_%a.err`, matching task IDs such as `12345_7`. `logs` can read only those generated names, limits lines and bytes, and verifies the resolved path is still inside the workspace. Consequently, `logs` does not read arbitrary output paths from jobs submitted outside this CLI.
+Use `logs JOB_ID --stream stdout` or `--stream stderr` to read output from jobs submitted through this CLI. For an array task, use its explicit ID, such as `12345_7`. Output is bounded by `max_log_lines` and `max_log_bytes`. Logs from jobs submitted outside this CLI may be unavailable.
 
 ### Job artifacts
 
@@ -537,18 +539,20 @@ slurm-agent artifacts 12345 --download
 slurm-agent artifacts 12345 --download --prefix airfoil_unsteady/VTK
 ```
 
-`artifacts` first verifies ownership and containment, then lists only regular files below the job's artifact directory as `{path, bytes}` records. It does not follow symlinks, cross filesystems, or expose a generic filesystem browser; the count is bounded by `max_artifact_files` and a fixed output-size limit.
+`artifacts` lists the owned job's regular files as `{path, bytes}` records, up to `max_artifact_files` and the response-size limit. Linked paths and files on other filesystems are excluded.
 
-`artifact` verifies job ownership and both remote and local path containment, enforces `max_artifact_bytes`, and refuses to overwrite an existing local file by default. The resulting file is stored at `SLURM_LOCAL_ARTIFACTS/12345/results/model.bin`; callers cannot provide an arbitrary local output path. An explicit `--force` may atomically replace an existing regular file, including a zero-byte failed download, but never a directory, symlink, or special file. The old file remains intact unless the new download completes and passes checksum verification.
+`artifact` downloads one owned job's file, bounded by `max_artifact_bytes`, to `SLURM_LOCAL_ARTIFACTS/12345/results/model.bin`. Read the destination from `artifact.local_path`; there is no output-path option. Existing files are preserved unless `--force` is supplied. Only regular files can be replaced, and the old file remains intact until the new download passes checksum verification.
 
-With `--download`, `artifacts` creates a capped temporary `tar.gz` under the controlled remote workspace, downloads it through the configured SFTP transfer connection, and removes the remote file in a `finally` cleanup. A separately configured SFTP endpoint is therefore used automatically and must expose the same remote workspace path. The bundle contains all safe regular-file paths and is not constrained by the artifact-list count or 1 MiB metadata limit. Its compressed size is bounded by `max_artifact_bytes`; creation and transfer are individually bounded by the configured command timeout. It does not cross filesystems or follow symlinks.
+`artifacts --download` saves a `tar.gz` below `SLURM_LOCAL_ARTIFACTS/<job-id>`; read its destination from `bundle.local_path`. Whole-job bundles use `artifacts.tar.gz`. Bundles contain regular files only, exclude linked paths and other filesystems, and are bounded by `max_artifact_bytes` and the configured timeout. They can include more files than an artifact listing. If a separate SFTP endpoint is configured, it must expose the same remote workspace path.
 
-`--prefix RELATIVE_DIRECTORY` restricts a bundle to one real subdirectory below the owned job's artifact root while preserving that prefix inside the archive. It is valid only with `--download`; traversal, absolute paths, and directories reached through symlinks are rejected. A prefix bundle receives a deterministic collision-resistant local name such as `artifacts-VTK-a1b2c3d4.tar.gz`, reported in `bundle.local_path`. Whole-job bundles continue to use `artifacts.tar.gz`. `--force` has the same verified atomic replacement behavior for either bundle name.
+`--prefix RELATIVE_DIRECTORY` downloads one subdirectory while preserving that prefix inside the archive. It is valid only with `--download`; traversal, absolute paths, and directories reached through symlinks are rejected. Read the resulting filename from `bundle.local_path`. Bundle downloads have the same `--force` behavior as single-file downloads.
 
-Every single-file and bundle download calculates SHA-256 remotely, calculates it again while receiving bytes over SFTP, and installs the local file only when both values match. A mismatch returns `ARTIFACT_CHECKSUM_MISMATCH`, removes the incomplete local file, and preserves any previous destination.
+Every download is verified with SHA-256. A mismatch returns `ARTIFACT_CHECKSUM_MISMATCH` and preserves any previous destination.
+
+Selected fields from successful downloads:
 
 ```json
-{"ok":true,"artifact":{"job_id":"12345","remote_path":"/home/slurm-agent/workspace/.slurm-agent/artifacts/12345/results/model.bin","local_path":"/var/lib/slurm-agent/artifacts/12345/results/model.bin","bytes":1048576,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","overwritten":false}}
+{"ok":true,"artifact":{"job_id":"12345","local_path":"/var/lib/slurm-agent/artifacts/12345/results/model.bin","bytes":1048576,"sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","overwritten":false}}
 ```
 
 ```json
@@ -578,24 +582,24 @@ If a remote Slurm command fails, the error object also includes a sanitized `slu
 
 ## Security model and limitations
 
-- Remote operations use a compile-time executable allowlist and separately shell-quoted arguments. `artifacts --download` uses one compile-time fixed Bash pipeline to create a capped temporary archive; callers cannot provide shell fragments, archive arguments, or temporary paths.
+- Remote operations are limited to the CLI's supported commands and options. Callers cannot provide arbitrary remote commands or shell fragments.
 - Job IDs, array specifications, dependencies, partition names, script segments, job names, resource units, and times use strict grammars. Unknown flags and duplicate non-repeatable flags are rejected; repeated inputs must resolve to unique destinations.
 - Runtime and scheduler selection accepts only policy-defined logical aliases. Apptainer images must resolve to regular files; virtual environments must contain an executable `bin/python`. Raw runtime paths, account/QOS/constraint/reservation values, image URIs, bind mounts, and caller-provided commands are unavailable.
-- Agent scripts come only from `SLURM_LOCAL_JOB_WORKSPACE`; symlinks, traversal, oversized files, invalid UTF-8, missing shebangs, and embedded `#SBATCH` directives are rejected. The exact bytes are hashed before upload.
-- Submission inputs also come only from `SLURM_LOCAL_JOB_WORKSPACE`; absolute/traversal paths, symlinks in any path component, hard links, special files, duplicates, and policy limit violations are rejected. Input bytes are read and hashed before any remote operation.
-- Upload destinations are random, CLI-generated directories below `.slurm-agent/submissions`; callers cannot select a remote destination. Payload, input, manifest, and trusted runner uploads use temporary files followed by atomic rename. `sbatch` runs only after every required upload succeeds.
+- Agent scripts come only from `SLURM_LOCAL_JOB_WORKSPACE`; symlinks, traversal, oversized files, invalid UTF-8, missing shebangs, and embedded `#SBATCH` directives are rejected.
+- Submission inputs also come only from `SLURM_LOCAL_JOB_WORKSPACE`; absolute/traversal paths, symlinks in any path component, hard links, special files, duplicates, and policy limit violations are rejected.
+- The CLI manages remote upload destinations and submits the job only after all required uploads succeed.
 - `single` remains the default launcher. `srun` uses only the operator-configured executable and validated task placement, MPI, and distribution fields; no raw launcher arguments are exposed.
 - The batch environment exports only controlled `SLURM_AGENT_*` values, not the complete SSH process environment.
 - `cancel`, `hold`, `release`, `requeue`, `update`, `signal`, `status`, `diagnose`, `usage`, `wait`, `logs`, `artifacts`, and `artifact` confirm that Slurm reports the configured user as owner. Dependency references receive the same ownership check before submission or update. `list`, `history`, and `fairshare` fix their queries to that user and reject unexpected cross-user rows.
-- Script and log paths are checked with remote `realpath`, preventing traversal and symlink escape.
-- Artifact transfer uses the configured SFTP connection for both single files and bundles after remote containment checks; it is not an SFTP browser. Bundle creation, checksum calculation, and cleanup stay on the command connection. Remote and local SHA-256 values must match before an atomic local install. Local destinations are created without overwrite unless the caller explicitly supplies `--force`, which can replace only a regular file after successful verification.
+- Remote scripts and logs are restricted to the configured workspace.
+- Artifact downloads use the configured SFTP connection and require successful SHA-256 verification. Existing local files are preserved unless `--force` is supplied; only regular files can be replaced.
 - Audit records never contain private keys, credentials, command stderr, or environment values.
 - The remote host needs Bash, GNU-compatible `realpath`, `test`, `mkdir`, `rm`, `cp`, `mv`, `head`, `wc`, `tail`, `find`, `tar`, and `sha256sum`, plus `sbatch`, `squeue`, `sacct`, `scancel`, `scontrol`, `sinfo`, `sprio`, `sshare`, and `sstat` in its non-interactive PATH. `srun` is additionally required at `SLURM_REMOTE_SRUN_PATH` when that launcher is enabled. `sprio` may return no factors on clusters without multifactor priority; this is a supported diagnose degradation.
 - Cluster-wide enforcement still belongs in Slurm configuration such as account/QOS limits and `job_submit` policy; the CLI policy is an additional capability boundary, not a replacement for scheduler controls.
 - Completed-job lookup depends on Slurm accounting (`sacct`) retention and permissions. If no allocation record is visible, the CLI reports `JOB_NOT_FOUND`.
 - Live resource metrics depend on Slurm's `jobacct_gather` support. If `sstat` is unavailable for a running job, `usage` returns accounting data with `live_available: false`.
 - SSH certificates, encrypted private keys requiring an interactive passphrase, wildcard/hashed `known_hosts` entries, dependency OR/offset expressions, and federation IDs are not supported.
-- Submitted staging directories are retained for reproducibility in this release; production deployments should apply an operator-controlled retention policy.
+- Uploaded job files are retained after submission; operators should configure a storage retention policy.
 
 ## Development
 

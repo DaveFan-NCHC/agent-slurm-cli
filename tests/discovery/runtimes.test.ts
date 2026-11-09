@@ -113,6 +113,32 @@ describe("bounded runtime inventory", () => {
       images: [{ path: "/work/a.sif", size_bytes: 1 }], complete: false,
     });
   });
+
+  it.each(["/work/env\0", "/work/env\0target", Array(1001).fill("/work/env\0\0").join("")])(
+    "rejects malformed or excessive virtualenv rows", async (output) => {
+      const remote = new MockRemoteExecutor([ok("/work\n"), ok(), ok(output)]);
+      await expect(client(remote).virtualenvs()).rejects.toMatchObject({ code: "DISCOVERY_FAILED" });
+    },
+  );
+
+  it("does not probe managed-looking links targeting a different parent directory", async () => {
+    const remote = new MockRemoteExecutor([
+      ok("/work\n"), ok(), ok("/work/analysis\0/outside/.slurm-agent-runtime-abc/env\0"),
+    ]);
+    await expect(client(remote).virtualenvs()).resolves.toMatchObject({ virtualenvs: [], complete: false });
+    expect(remote.commands).toHaveLength(3);
+  });
+
+  it.each([
+    { ...ok("/work/.slurm-agent-runtime-abc/env\n"), stdoutTruncated: true },
+    ok("/outside/env\n"), unavailable,
+  ])("omits an alias when its canonical target cannot be verified", async (resolved) => {
+    const remote = new MockRemoteExecutor([
+      ok("/work\n"), ok(), ok("/work/analysis\0/work/.slurm-agent-runtime-abc/env\0"), resolved,
+    ]);
+    await expect(client(remote).virtualenvs()).resolves.toMatchObject({ virtualenvs: [], complete: false });
+    expect(remote.commands).toHaveLength(4);
+  });
 });
 
 class LocalInventoryExecutor extends MockRemoteExecutor {
@@ -181,5 +207,66 @@ describe("runtime inventory against real filesystem fixtures", () => {
     expect(result.virtualenvs).toEqual([conda, linkedPython, venv].map((path) => ({ path, python_path: `${path}/bin/python` })));
     expect(result.complete).toBe(true);
     expect(existsSync(join(root, "executed"))).toBe(false);
+  });
+
+  it("lists published environment paths while hiding their backing directories and unfinished runtimes", async () => {
+    const root = workspace();
+    const actual = environment(root, ".slurm-agent-runtime-published/env", "venv");
+    const relativeActual = environment(root, ".slurm-agent-runtime-relative/env", "venv");
+    const alias = join(root, "analysis");
+    const relativeAlias = join(root, "project");
+    symlinkSync(actual, alias);
+    symlinkSync(".slurm-agent-runtime-relative/env", relativeAlias);
+    environment(root, ".slurm-agent-runtime-unpublished/env", "venv");
+    writeFileSync(join(root, ".slurm-agent-runtime-unpublished/image.sif"), "partial");
+    const ordinary = environment(root, "ordinary", "conda");
+    const result = await client(new LocalInventoryExecutor(), [root]).virtualenvs();
+    expect(result.virtualenvs).toEqual([alias, ordinary, relativeAlias].map((path) => ({ path, python_path: `${path}/bin/python` })));
+    expect(result.complete).toBe(true);
+    expect(JSON.stringify(result.virtualenvs)).not.toContain(".slurm-agent-runtime-");
+    expect(existsSync(relativeActual)).toBe(true);
+    expect(existsSync(join(root, "executed"))).toBe(false);
+    await expect(client(new LocalInventoryExecutor(), [root]).images()).resolves.toMatchObject({ images: [], complete: true });
+  });
+
+  it("uses the published path when that alias itself is an explicit search root", async () => {
+    const root = workspace();
+    const actual = environment(root, ".slurm-agent-runtime-published/env", "venv");
+    const alias = join(root, "analysis");
+    symlinkSync(actual, alias);
+    await expect(client(new LocalInventoryExecutor(), [alias, root]).virtualenvs()).resolves.toMatchObject({
+      virtualenvs: [{ path: alias, python_path: `${alias}/bin/python` }], complete: true,
+    });
+  });
+
+  it("hides broken, invalid and redirected managed-looking links while preserving valid environments", async () => {
+    const root = workspace();
+    const outside = workspace();
+    const external = environment(outside, ".slurm-agent-runtime-external/env", "venv");
+    const valid = environment(root, ".slurm-agent-runtime-valid/env", "venv");
+    symlinkSync(valid, join(root, "analysis"));
+    symlinkSync(external, join(root, "outside"));
+    symlinkSync(join(outside, ".slurm-agent-runtime-external"), join(root, ".slurm-agent-runtime-redirected"));
+    symlinkSync(join(root, ".slurm-agent-runtime-redirected/env"), join(root, "redirected"));
+    symlinkSync(join(root, ".slurm-agent-runtime-missing/env"), join(root, "broken"));
+    const invalid = environment(root, ".slurm-agent-runtime-invalid/env", "venv", false);
+    symlinkSync(invalid, join(root, "invalid"));
+    const result = await client(new LocalInventoryExecutor(), [root]).virtualenvs();
+    expect(result).toMatchObject({
+      virtualenvs: [{ path: join(root, "analysis"), python_path: join(root, "analysis/bin/python") }], complete: false,
+    });
+    expect(result.warnings).toContain("Managed virtualenv links with unavailable, redirected or invalid targets were omitted.");
+  });
+
+  it("finds a published alias at the search depth limit without exposing its deeper backing directory", async () => {
+    const root = workspace();
+    const parent = join(root, "a/b/c");
+    mkdirSync(parent, { recursive: true });
+    const actual = environment(parent, ".slurm-agent-runtime-published/env", "venv");
+    const alias = join(parent, "analysis");
+    symlinkSync(actual, alias);
+    await expect(client(new LocalInventoryExecutor(), [root]).virtualenvs()).resolves.toMatchObject({
+      virtualenvs: [{ path: alias, python_path: `${alias}/bin/python` }], complete: true,
+    });
   });
 });

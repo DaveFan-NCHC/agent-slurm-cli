@@ -14,6 +14,11 @@ const MAX_DISCOVERY_OUTPUT_BYTES = 1048576;
 const MAX_SEARCH_DEPTH = 4;
 const MAX_INVENTORY_ENTRIES = 1000;
 const safeInventoryPath = /^\/[A-Za-z0-9_./+-]+$/;
+const managedRuntimePrefix = ".slurm-agent-runtime-";
+
+function isInternalRuntimePath(path: string): boolean {
+  return path.split("/").some((part) => part.startsWith(managedRuntimePrefix));
+}
 const moduleNamePattern = /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}(?:\/[A-Za-z0-9][A-Za-z0-9_.+-]{0,127})*$/;
 
 function failed(result: RemoteResult, message: string): never {
@@ -300,12 +305,38 @@ export class DiscoveryClient {
     };
   }
 
+  private async isManagedVirtualenv(candidate: string, linkTarget: string): Promise<boolean> {
+    const target = posix.resolve(posix.dirname(candidate), linkTarget);
+    const storage = posix.dirname(target);
+    // Only the sibling layout published by `venv create` may be dereferenced.
+    // Resolve it before probing markers so redirected storage directories cannot escape the root.
+    if (!safeInventoryPath.test(target) || posix.basename(target) !== "env" ||
+        !/^\.slurm-agent-runtime-[A-Za-z0-9_-]+$/.test(posix.basename(storage)) ||
+        posix.dirname(storage) !== posix.dirname(candidate)) return false;
+    const resolved = await this.executor.run({
+      executable: "realpath", args: ["-e", "--", candidate], maxOutputBytes: 4096,
+    });
+    if (resolved.exitCode !== 0 || resolved.stdoutTruncated || resolved.stderrTruncated ||
+        resolved.stdout.trim() !== target) return false;
+    const checked = await this.executor.run({
+      executable: "find",
+      args: ["-P", target, "-maxdepth", "0", "-type", "d",
+        "-exec", "test", "-f", "{}/pyvenv.cfg", ";",
+        "-exec", "test", "-f", "{}/bin/python", ";",
+        "-exec", "test", "-x", "{}/bin/python", ";", "-print0"],
+      maxOutputBytes: 4096,
+    });
+    return checked.exitCode === 0 && !checked.stdoutTruncated && !checked.stderrTruncated &&
+      checked.stdout === `${target}\0`;
+  }
+
   private async inventory(kind: "images" | "virtualenvs"): Promise<Record<string, unknown>> {
     const roots = this.searchRoots[kind] ?? [];
     const warnings: string[] = [];
     const searchedRoots = new Set<string>();
     const entries = new Map<string, ImageDiscovery | VirtualenvDiscovery>();
     let skippedUnsafe = false;
+    let skippedManaged = false;
     let complete = true;
     let rowCount = 0;
     if (!roots.length) {
@@ -336,12 +367,15 @@ export class DiscoveryClient {
       const predicates = kind === "images"
         ? ["-type", "f", "(", "-iname", "*.sif", "-o", "-iname", "*.simg", "-o", "-iname", "*.img", ")",
           "-readable", "-printf", "%p\\0%s\\0"]
-        : ["-type", "d", "(", "-exec", "test", "-f", "{}/pyvenv.cfg", ";",
+        : ["(", "-type", "l", "(", "-lname", `*/${managedRuntimePrefix}*/env`,
+          "-o", "-lname", `${managedRuntimePrefix}*/env`, ")", "-printf", "%p\\0%l\\0", ")", "-o",
+          "(", "-type", "d", "(", "-exec", "test", "-f", "{}/pyvenv.cfg", ";",
           "-o", "-exec", "test", "-d", "{}/conda-meta", ";", ")",
           "-exec", "test", "-f", "{}/bin/python", ";", "-exec", "test", "-x", "{}/bin/python", ";",
-          "-print0", "-prune"];
+          "-printf", "%p\\0\\0", "-prune", ")"];
       const result = await this.executor.run({
-        executable: "find", args: ["-P", path, "-maxdepth", String(MAX_SEARCH_DEPTH), ...predicates],
+        executable: "find", args: ["-P", path, "-maxdepth", String(MAX_SEARCH_DEPTH),
+          "-name", `${managedRuntimePrefix}*`, "-prune", "-o", "(", ...predicates, ")"],
         maxOutputBytes: MAX_DISCOVERY_OUTPUT_BYTES,
       });
       if (result.stdoutTruncated || result.stderrTruncated) {
@@ -352,10 +386,10 @@ export class DiscoveryClient {
         complete = false;
       }
       const fields = result.stdout.split("\0");
-      if (fields.pop() !== "" || (kind === "images" && fields.length % 2 !== 0)) {
+      if (fields.pop() !== "" || fields.length % 2 !== 0) {
         failed(result, "Unexpected runtime inventory output.");
       }
-      for (let index = 0; index < fields.length; index += kind === "images" ? 2 : 1) {
+      for (let index = 0; index < fields.length; index += 2) {
         rowCount += 1;
         if (rowCount > MAX_INVENTORY_ENTRIES) {
           failed(result, "Runtime inventory exceeded 1000 candidates; configure narrower search roots.");
@@ -367,13 +401,24 @@ export class DiscoveryClient {
           complete = false;
           continue;
         }
+        // An explicitly configured alias root is canonicalized before scanning. Keep its public path.
+        const displayPath = kind === "virtualenvs" && candidate === path && isInternalRuntimePath(candidate)
+          ? posix.normalize(root) : candidate;
+        if (isInternalRuntimePath(displayPath)) continue;
+        if (kind === "virtualenvs" && fields[index + 1] &&
+            !await this.isManagedVirtualenv(candidate, fields[index + 1]!)) {
+          skippedManaged = true;
+          complete = false;
+          continue;
+        }
         const entry = kind === "images"
           ? { path: candidate, size_bytes: parseNonNegativeInteger(fields[index + 1]!, "image size") }
-          : { path: candidate, python_path: `${candidate}/bin/python` };
-        entries.set(candidate, entry);
+          : { path: displayPath, python_path: `${displayPath}/bin/python` };
+        entries.set(displayPath, entry);
       }
     }
     if (skippedUnsafe) warnings.push("Candidates with paths unsupported by policy or outside the search root were omitted.");
+    if (skippedManaged) warnings.push("Managed virtualenv links with unavailable, redirected or invalid targets were omitted.");
     warnings.push(kind === "images"
       ? "Images are filename candidates only; image format, contents, compatibility and compute-node visibility are not verified."
       : "Environments are identified by pyvenv.cfg or conda-meta and an executable bin/python; Python is not executed and compute-node visibility is not verified.");

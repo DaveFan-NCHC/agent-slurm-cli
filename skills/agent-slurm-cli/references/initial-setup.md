@@ -118,11 +118,10 @@ Runtime environments may be prepared by the operator, or through user-requested 
 - `SLURM_REMOTE_APPTAINER_PATH`, `SLURM_REMOTE_SRUN_PATH`, and `SLURM_REMOTE_MODULECMD_PATH` must be executable at the same absolute path on every relevant node when enabled.
 - Each `allowed_apptainer_images` path must be a regular image file with the same content at the same absolute path on the login and eligible compute nodes.
 - Each `allowed_virtualenvs` path must be a directory available at the same absolute path on those nodes and contain an executable `bin/python`.
-- CLI-created virtualenv aliases are symlinks to permanent sibling environment directories. Both paths must be visible on compute nodes; do not move their physical directories.
 - Approved modulefiles must be visible through the configured `modulecmd` environment on the relevant nodes.
-- `SLURM_REMOTE_WORKSPACE` must be shared at the same absolute path because the login node and compute nodes both use staged submissions, logs, and artifacts.
+- `SLURM_REMOTE_WORKSPACE` must be shared at the same absolute path so jobs can access their scripts, inputs, logs and artifacts.
 
-`slurm-agent discover runtimes` checks the configured Apptainer, `srun`, and `modulecmd` executables as seen from the login node. `discover modules` lists the live login-node module catalog. `discover images` and `discover virtualenvs` inventory bounded configured roots on the login node; images are filename candidates and environments are identified by markers and executable `bin/python`, without executing their contents. `discover mpi` inventories host plugins and the configured Slurm default. These commands cannot prove compute-node mount visibility, image format/content, installed Python packages or MPI ABI compatibility. Keep those items marked as operator-confirmed or unverified; do not bypass the boundary with raw SSH commands.
+`discover runtimes` checks the configured executables, `discover modules` lists available modules, and `discover images` / `discover virtualenvs` list runtime candidates in the configured directories. `discover mpi` reports available MPI modes and the configured Slurm default. These results describe the login node; compute-node access and application compatibility remain operator-confirmed or unverified. Do not bypass the CLI with raw SSH commands.
 
 ## 5. Check configuration completeness
 

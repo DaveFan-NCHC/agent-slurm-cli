@@ -13,7 +13,7 @@ Use the installed `slurm-agent` executable as the only interface to the remote S
 2. Read the required reference named in the corresponding section below. Read multiple references when the workflow crosses those boundaries.
 3. Inspect effective policy before choosing policy-controlled resources or aliases when they are not already known.
 4. Execute only the constrained CLI command needed for the request and parse stdout separately from audit output on stderr.
-5. Report the structured result without exposing credentials, trusted configuration, staged-input contents, or invented scheduler values.
+5. Report the requested result using command names, aliases and configured paths. Explain implementation details only when they help diagnose a reported problem. Do not expose credentials, trusted configuration, input contents or invented scheduler values.
 
 Do not load every reference by default. Do not guess details from a reference that has not been read.
 

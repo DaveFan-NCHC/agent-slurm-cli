@@ -125,7 +125,7 @@ describe("CLI argument and discovery boundary", () => {
     try {
       const remote = new QueryExecutor(target === "mpi"
         ? [ok("/usr/bin/srun\n"), ok(), ok("MPI plugin types are...\nnone\npmix\n"), ok("MpiDefault = pmix\n")]
-        : [ok("/inventory\n"), ok(), ok(target === "images" ? "/inventory/a.sif\0" + "42\0" : "/inventory/venv\0")]);
+        : [ok("/inventory\n"), ok(), ok(target === "images" ? "/inventory/a.sif\0" + "42\0" : "/inventory/venv\0\0")]);
       const stdout = new Sink();
       const audit = join(root, "audit.jsonl");
       const code = await main(["discover", target], {

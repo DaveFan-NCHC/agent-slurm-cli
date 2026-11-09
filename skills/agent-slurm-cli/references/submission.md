@@ -1,6 +1,6 @@
 # Job Submission
 
-The Agent may create a script below `SLURM_LOCAL_JOB_WORKSPACE`; pass its safe relative POSIX path as the first positional argument. The CLI validates and hashes it, then uploads it to a generated remote staging path. Do not use `..`, an absolute path, a symlink, or unexpected Slurm flags. Scripts must begin with a shebang and may not contain `#SBATCH` directives.
+The Agent may create a script below `SLURM_LOCAL_JOB_WORKSPACE`; pass its safe relative POSIX path as the first positional argument. The CLI transfers the required files and submits the job. Do not use `..`, an absolute path, a symlink, or unexpected Slurm flags. Scripts must begin with a shebang and may not contain `#SBATCH` directives.
 
 ```bash
 slurm-agent submit \
@@ -31,7 +31,7 @@ slurm-agent submit ... --input-dir data --input config/run.yaml jobs/train.sh
 
 Place `--input-dir` before the script path. The files retain their workspace-relative paths, such as `$SLURM_AGENT_INPUT_DIR/data/nested/sample.bin`. Empty directories are not staged, and a directory with no regular files is rejected. Every expanded file shares the `max_input_files`, `max_input_file_bytes`, and `max_input_total_bytes` limits with single-file and artifact inputs. Overlapping paths, symlinks, hard links, special files, and unsafe path names are rejected. Directory traversal is bounded.
 
-Inputs must be safe relative paths below `SLURM_LOCAL_JOB_WORKSPACE`; never use absolute paths, traversal, symlinks, hard links, or special files. The payload reads `SLURM_AGENT_INPUT_DIR`. Apptainer receives `/inputs` read-only, while host/venv inputs are not protected from modification by the payload. Arrays share one bundle. Use the returned count/bytes/manifest hash for reporting; do not print input contents. If staging fails, do not retry `sbatch` manually or use another transfer mechanism.
+Inputs must be safe relative paths below `SLURM_LOCAL_JOB_WORKSPACE`; never use absolute paths, traversal, symlinks, hard links, or special files. The payload reads `SLURM_AGENT_INPUT_DIR`. Inputs are read-only in Apptainer; host/venv jobs can modify them. Arrays share one input bundle. Use the returned count/bytes/manifest hash for reporting; do not print input contents. If input preparation fails, report the error without bypassing the CLI through manual `sbatch` or another transfer mechanism.
 
 Submit an array only with bounded indexes and explicit concurrency when policy requires it:
 
@@ -59,7 +59,7 @@ slurm-agent submit ... \
   jobs/evaluate.sh
 ```
 
-The repeatable format is `JOB_ID:SOURCE_PATH[:DESTINATION_PATH]`; an omitted destination defaults to the source path. If the source path is unknown, use `artifacts JOB_ID` to list the owned job's safe relative paths first. The downstream script reads the result below `SLURM_AGENT_INPUT_DIR`, such as `$SLURM_AGENT_INPUT_DIR/models/model.bin`. Never use or construct `/workspace/.slurm-agent` paths. Artifact inputs do not add dependencies implicitly, so pair a running producer with an explicit `afterok` dependency unless the user requires different failure semantics. Use an explicit array task ID such as `12345_7` for one task's artifact. The CLI verifies ownership and safe paths at submission, then the trusted runner copies a regular non-symlink source at job start and enforces the shared `max_input_*` limits before starting the payload. Report the returned artifact-input file and job counts; do not claim that content was staged successfully until the downstream job starts.
+The repeatable format is `JOB_ID:SOURCE_PATH[:DESTINATION_PATH]`; an omitted destination defaults to the source path. If the source path is unknown, use `artifacts JOB_ID` to list the owned job's safe relative paths first. The downstream script reads the result below `SLURM_AGENT_INPUT_DIR`, such as `$SLURM_AGENT_INPUT_DIR/models/model.bin`. Artifact inputs do not add dependencies implicitly, so pair a running producer with an explicit `afterok` dependency unless the user requires different failure semantics. Use an explicit array task ID such as `12345_7` for one task's artifact. Inputs must be owned, regular files within the shared `max_input_*` limits and become available when the downstream job starts. Report the returned artifact-input file and job counts; submission alone does not confirm that the input files are ready.
 
 Use only policy-defined aliases for scheduler-specific account, QOS, node constraint, included/excluded node-list, and reservation selection:
 

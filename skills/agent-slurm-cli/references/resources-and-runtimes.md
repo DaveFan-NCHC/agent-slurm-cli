@@ -29,7 +29,7 @@ slurm-agent submit ... --apptainer-image pytorch
 slurm-agent submit ... --venv project-a
 ```
 
-The options are mutually exclusive. Never pass a raw path, image URI, bind mount, environment override, or runtime command. Policy maps the alias to a fixed path. By default an Apptainer alias is required, and a trusted CLI-generated runner forces the uploaded payload to execute inside that image with a clean environment, read-only workspace, and only that job's artifact directory writable. Do not add Apptainer commands to the payload merely to recreate this wrapper.
+The options are mutually exclusive and accept policy aliases only. By default an Apptainer alias is required; host or virtualenv execution needs `require_apptainer_for_generated_scripts: false`. The CLI starts the script in the selected runtime, so scripts can call `python` directly without separate activation or container-launch commands. An existing venv is reused across submissions. In Apptainer, the workspace and inputs are read-only; save downloadable outputs through `SLURM_AGENT_ARTIFACT_DIR`.
 
 List and select only operator-approved environment module aliases:
 

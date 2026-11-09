@@ -13,8 +13,10 @@ The trusted `SLURM_REMOTE_PYTHON_PATH` (default `/usr/bin/python3`, Python 3.8+)
 
 Virtualenv restoration means recreating the environment from policy pins, not downloading or relocating an existing directory/archive. Installation uses isolated pip with PyPI and wheels only; system pip configuration can still apply. Dependency versions are resolved unless also pinned. Package installation is a host operation, not a container sandbox.
 
-Existing runtime destinations are never overwritten, including dangling symlinks. `RUNTIME_ALREADY_EXISTS` requires inspecting the existing result or using an operator-configured new alias/path; there is no `--force`. Failed preparation removes its new staging area where possible. Do not automatically retry after a lost SSH response, since publication may already have completed.
+Existing runtime destinations are never overwritten. For `RUNTIME_ALREADY_EXISTS`, inspect the existing environment or use an operator-configured new alias/path; there is no `--force`. Do not automatically retry after a lost SSH response, since preparation may already have completed.
 
-Successful results include paths, byte/entry counts, the requested recipe and login-node scope; images also include SHA-256. A venv's configured path is a symlink to a permanent private sibling environment. Keep the symlink and its `resolved_path` in place: installed scripts refer to that physical path. Completion limits describe installed contents and exclude the shared base Python; they are not temporary-disk quotas. Compute-node visibility, MPI ABI and application compatibility remain unverified.
+Report success using the runtime alias, `configured_path`, size and requested image source or package versions. Images also provide a SHA-256 checksum. Use the alias with `submit --apptainer-image` or `submit --venv`; job submission uses the prepared environment directly. An existing HPC environment needs only an `allowed_virtualenvs` entry, not a new `venv create` operation.
+
+Runtime size and entry limits apply to the completed environment; downloading and installation need additional disk space. Compute-node access, MPI compatibility and application behavior remain unverified.
 
 These commands do not modify policy or trusted environment files. A user request to execute an existing recipe authorizes that operation; do not require another confirmation when the target and recipe are already clear.
