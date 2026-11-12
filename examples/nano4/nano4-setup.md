@@ -14,7 +14,7 @@
 ## 2. 建立並載入 `nano4.env`
 
 將同目錄的 [`nano4.env.example`](nano4.env.example) 複製為 `nano4.env`，放到 Agent 可存取的路徑下。
-接著取得nano4節點指紋。在任意機器上，執行以下指令
+接著取得nano4節點指紋。在任意可通Nano4的機器上，執行以下指令
 ```
 ssh-keyscan -p 22 -t ed25519 nano4.nchc.org.tw 2>/dev/null | ssh-keygen -lf - -E sha256 | awk '{print "SLURM_SSH_HOST_FINGERPRINT=" $2}'
 ssh-keyscan -p 2222 -t ed25519 nano4.nchc.org.tw 2>/dev/null | ssh-keygen -lf - -E sha256 | awk '{print  "SLURM_SFTP_HOST_FINGERPRINT=" $2}'
@@ -65,7 +65,6 @@ SLURM_POLICY_PATH=<ABSOLUTE_LOCAL_POLICY_YAML>
 
 ## 3. 建立持久化連線
 
-
 連線配置就緒後，讓 Agent 先建立一個持久化連線，使用以下prompt
 ```md
 替我使用`slurm-agent session open`開啟連線。請使用`nano4.env`作為環境變數。
@@ -80,6 +79,18 @@ Policy的建立也可以交由Agent進行，使用以下prompt
 替我探測目前主機上的資源，並建立`slurm-agent-policy.yaml`。
 注意，在nano4上的工作至少需要配置一個gpu。
 配置完成後，請將policy提供給我審查。
+
+各佇列最高限制如下
+
+| 佇列 | 單一計畫（account）於本佇列的 GPU 配置上限 | 單一工作可使用的 GPU 數量範圍 | 單一工作最長執行時間（小時） | 每位用戶最多執行工作數 | 每位用戶最多等待工作數 |
+| --- | --- | --- | --- | --- | --- |
+| dev | 64 | 16–32 | 1 | 1 | 1 |
+| 8gpus | 64 | 1–8 | 48 | 4 | 5 |
+| 16gpus | 64 | 9–16 | 48 | 4 | 5 |
+| 32gpus | 128 | 17–32 | 36 | 4 | 5 |
+| 64gpus | 128 | 33–64 | 36 | 2 | 4 |
+| 128gpus | 256 | 65–128 | 24 | 2 | 2 |
+| 256gpus | 256 | 129–256 | 12 | 1 | 1 |
 ```
 接著Agent會主動使用唯讀工具探測nano4上帳號的可用資源並建立`slurm-agent-policy.yaml`。
 
