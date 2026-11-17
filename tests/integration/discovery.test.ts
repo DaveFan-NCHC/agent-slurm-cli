@@ -3,10 +3,30 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { SshTestCluster } from "./support/ssh-test-cluster.js";
 
-describe("runtime discovery over SSH", () => {
+describe("resource discovery over SSH", () => {
   let cluster: SshTestCluster;
   beforeAll(async () => { cluster = await SshTestCluster.start(); });
   afterAll(() => cluster?.stop());
+
+  it("discovers profiles before policy and queries node details within the chosen partition's policy", () => {
+    const settings = { SLURM_POLICY_PATH: join(cluster.root, "missing-policy.yaml") };
+    const summary = cluster.run(["discover", "cluster"], settings);
+    expect(summary.status, summary.stderr).toBe(0);
+    expect(summary.json).toEqual({ ok: true, discovery: "cluster", partitions: [{
+      partition: "test", time_limit: "01:00:00", resource_profiles: [{
+        node_count: 1, cpus_per_node: 8, memory_mib_per_node: 64000, gres: [], features: ["integration"],
+      }],
+    }] });
+    const unconfigured = cluster.run(["nodes", "--partition", "test"], settings);
+    expect(unconfigured.status, unconfigured.stderr).toBe(1);
+    expect(unconfigured.json).toMatchObject({ ok: false, error: { code: "CONFIGURATION_ERROR" } });
+    const detailed = cluster.run(["nodes", "--partition", "test"]);
+    expect(detailed.status, detailed.stderr).toBe(0);
+    expect(detailed.json).toMatchObject({ ok: true, query: { partition: "test" }, nodes: [{
+      node_name: "node01", partition: "test", state: "idle", cpus: { total: 8 },
+      memory: { total_mib: 64000 }, features: ["integration"],
+    }] });
+  });
 
   it("transports NUL-delimited image and environment inventories without operational policy", () => {
     const imagePath = join(cluster.workspace, "model.sif");

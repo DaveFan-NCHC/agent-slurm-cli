@@ -80,6 +80,7 @@ case "$name" in
     ;;
   sinfo)
     case " $* " in
+      *"--format=%N|%P|%T|%c|%m|%G|%f"*) printf 'node01|test|idle|8|64000|(null)|integration\n' ;;
       *" --Node "*) printf 'node01|test|up|idle|0/8/0/8|64000|0|60000|(null)|(null)|integration|integration|None|2026-10-21T00:00:00|100000\n' ;;
       *) printf 'test*|up|01:00:00|1|idle|0/8/0/8|(null)\n' ;;
     esac

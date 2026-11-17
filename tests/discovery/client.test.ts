@@ -36,7 +36,7 @@ describe("HPC discovery", () => {
     }]);
   });
 
-  it("discovers all Slurm-visible partitions and nodes without policy filters", async () => {
+  it("summarizes all Slurm-visible partitions and resources without policy filters", async () => {
     const node = ["gpu01", "gpu*", "idle", "64", "515000", "gpu:h200:8", "zen4,h200"].join("|");
     const remote = new MockRemoteExecutor([
       ok("gpu*|up|1-00:00:00|1|idle|0/64/0/64|gpu:h200:8\n"),
@@ -46,11 +46,12 @@ describe("HPC discovery", () => {
       remote, "alice", "/usr/bin/apptainer", "/usr/bin/srun", "/usr/bin/modulecmd",
     );
     const result = await client.cluster();
-    expect(result.partitions[0]).toMatchObject({ partition: "gpu", nodes: 1 });
-    expect(result.nodes[0]).toEqual({
-      node_name: "gpu01", partition: "gpu", state: "idle", cpus: { total: 64 },
-      memory: { total_mib: 515000 }, gres: ["gpu:h200:8"], features: ["zen4", "h200"],
-    });
+    expect(result).toEqual({ partitions: [{
+      partition: "gpu", time_limit: "1-00:00:00", resource_profiles: [{
+        node_count: 1, cpus_per_node: 64, memory_mib_per_node: 515000,
+        gres: ["gpu:h200:8"], features: ["h200", "zen4"],
+      }],
+    }] });
     expect(remote.commands[0]?.args).not.toEqual(expect.arrayContaining([expect.stringContaining("--partition=")]));
     expect(remote.commands[1]?.args).not.toEqual(expect.arrayContaining([expect.stringContaining("--partition=")]));
     expect(remote.commands[1]).toEqual({

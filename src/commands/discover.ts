@@ -11,7 +11,7 @@ export async function runDiscover(
   let discovery: Record<string, unknown>;
   switch (target) {
     case "cluster":
-      discovery = await client.cluster();
+      discovery = { ...await client.cluster() };
       break;
     case "modules":
       discovery = await client.modules();

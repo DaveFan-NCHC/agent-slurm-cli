@@ -6,6 +6,24 @@ export interface DiscoverySearchRoots {
   virtualenvs?: readonly string[];
 }
 
+export interface DiscoveryResourceProfile {
+  node_count: number;
+  cpus_per_node: number;
+  memory_mib_per_node: number;
+  gres: string[];
+  features: string[];
+}
+
+export interface DiscoveryPartitionSummary {
+  partition: string;
+  time_limit: string;
+  resource_profiles: DiscoveryResourceProfile[];
+}
+
+export interface ClusterDiscovery {
+  partitions: DiscoveryPartitionSummary[];
+}
+
 export interface ImageDiscovery {
   path: string;
   size_bytes: number;

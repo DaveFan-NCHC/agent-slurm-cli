@@ -6,7 +6,8 @@ import { parseClusterInfo } from "../slurm/parser.js";
 import type { PartitionInfo } from "../slurm/types.js";
 import type { RemoteExecutor, RemoteResult, TrustedRemoteExecutablePath } from "../transport/types.js";
 import type {
-  AssociationDiscovery, DiscoveryNodeInfo, DiscoverySearchRoots, ImageDiscovery,
+  AssociationDiscovery, ClusterDiscovery, DiscoveryNodeInfo,
+  DiscoveryPartitionSummary, DiscoveryResourceProfile, DiscoverySearchRoots, ImageDiscovery,
   ReservationDiscovery, RuntimeDiscovery, VirtualenvDiscovery,
 } from "./types.js";
 
@@ -168,6 +169,54 @@ export function parseDiscoveryNodes(output: string): DiscoveryNodeInfo[] {
   });
 }
 
+function summarizeCluster(partitions: PartitionInfo[], nodes: DiscoveryNodeInfo[]): DiscoveryPartitionSummary[] {
+  const summaries = new Map<string, DiscoveryPartitionSummary>();
+  const profiles = new Map<string, Map<string, DiscoveryResourceProfile>>();
+  for (const partition of partitions) {
+    const existing = summaries.get(partition.partition);
+    if (existing && existing.time_limit !== partition.time_limit) {
+      throw new AgentError("DISCOVERY_FAILED", "Conflicting partition time limits in cluster discovery; retry the query.", ExitCode.General);
+    }
+    if (!existing) {
+      summaries.set(partition.partition, {
+        partition: partition.partition, time_limit: partition.time_limit, resource_profiles: [],
+      });
+      profiles.set(partition.partition, new Map());
+    }
+  }
+  const seenNodes = new Map<string, string>();
+  for (const node of nodes) {
+    const partitionProfiles = profiles.get(node.partition);
+    if (!partitionProfiles) {
+      throw new AgentError("DISCOVERY_FAILED", "Node discovery returned an unknown partition; retry the query.", ExitCode.General);
+    }
+    const gres = [...new Set(node.gres)].sort();
+    const features = [...new Set(node.features)].sort();
+    const key = JSON.stringify([node.cpus.total, node.memory.total_mib, gres, features]);
+    const nodeKey = JSON.stringify([node.partition, node.node_name]);
+    const existingKey = seenNodes.get(nodeKey);
+    if (existingKey !== undefined) {
+      if (existingKey !== key) {
+        throw new AgentError("DISCOVERY_FAILED", "Conflicting node resources in cluster discovery; retry the query.", ExitCode.General);
+      }
+      continue;
+    }
+    seenNodes.set(nodeKey, key);
+    const profile = partitionProfiles.get(key);
+    if (profile) profile.node_count += 1;
+    else partitionProfiles.set(key, {
+      node_count: 1, cpus_per_node: node.cpus.total, memory_mib_per_node: node.memory.total_mib,
+      gres, features,
+    });
+  }
+  return [...summaries.values()].sort((left, right) => left.partition.localeCompare(right.partition))
+    .map((summary) => ({
+      ...summary,
+      resource_profiles: [...profiles.get(summary.partition)!.entries()]
+        .sort(([left], [right]) => left.localeCompare(right)).map(([, profile]) => profile),
+    }));
+}
+
 export class DiscoveryClient {
   constructor(
     private readonly executor: RemoteExecutor,
@@ -192,7 +241,7 @@ export class DiscoveryClient {
     };
   }
 
-  async cluster(): Promise<{ partitions: PartitionInfo[]; nodes: DiscoveryNodeInfo[] }> {
+  async cluster(): Promise<ClusterDiscovery> {
     const partitions = await this.executor.run({
       executable: "sinfo",
       args: ["--noheader", "--format=%P|%a|%l|%D|%t|%C|%G"],
@@ -210,7 +259,10 @@ export class DiscoveryClient {
     });
     if (nodes.exitCode !== 0) failed(nodes, "Unable to discover Slurm nodes.");
     if (nodes.stdoutTruncated) failed(nodes, "Slurm node discovery exceeded the safe output limit.");
-    return { partitions: parseClusterInfo(partitions.stdout), nodes: parseDiscoveryNodes(nodes.stdout) };
+    const nodeDetails = parseDiscoveryNodes(nodes.stdout);
+    return {
+      partitions: summarizeCluster(parseClusterInfo(partitions.stdout), nodeDetails),
+    };
   }
 
   async modules(): Promise<{ modules: string[] }> {

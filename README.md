@@ -94,7 +94,8 @@ Run `slurm-agent --help` for an overview, `slurm-agent COMMAND --help` for comma
 | `--help` / `-h`, `COMMAND [SUBCOMMAND] --help` | Show an overview or help for a selected command |
 | `--version` / `-V` | Show installed version |
 | `session open` / `status` / `close` / `answer` | Manage a persistent connection and authentication challenges |
-| `discover cluster` / `modules` / `associations` / `runtimes` / `images` / `mpi` / `virtualenvs` | Inventory resources for initial setup and policy planning |
+| `discover cluster` | Summarize partition resource profiles for policy planning |
+| `discover modules` / `associations` / `runtimes` / `images` / `mpi` / `virtualenvs` | Inventory resources for initial setup and policy planning |
 | `policy` | Inspect effective policy |
 | `image pull ALIAS` | Prepare an approved Apptainer image |
 | `venv create ALIAS` | Create an approved Python environment |

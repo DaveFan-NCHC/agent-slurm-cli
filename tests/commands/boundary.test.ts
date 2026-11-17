@@ -66,6 +66,15 @@ describe("CLI argument and discovery boundary", () => {
     ["list", "--input-dir", "data"],
     ["discover", "unknown"],
     ["discover", "cluster", "extra"],
+    ["discover", "cluster", "--include-nodes"],
+    ["discover", "cluster", "--include-nodes=true"],
+    ["discover", "cluster", "--include-nodes=false"],
+    ["discover", "cluster", "--include-nodes", "false"],
+    ["discover", "cluster", "--include-nodes", "--include-nodes"],
+    ["discover", "modules", "--include-nodes"],
+    ["discover", "images", "--include-nodes"],
+    ["nodes", "--include-nodes"],
+    ["submit", "--include-nodes", "jobs/a.sh"],
     ["discover", "images", "--root", "/"],
     ["discover", "virtualenvs", "/home"],
     ["discover", "mpi", "--mpi", "pmix"],
@@ -107,12 +116,16 @@ describe("CLI argument and discovery boundary", () => {
         new Sink() as never,
         () => remote,
       )).toBe(0);
-      expect(JSON.parse(stdout.value)).toMatchObject({
+      const result = JSON.parse(stdout.value);
+      expect(result).toMatchObject({
         ok: true,
         discovery: "cluster",
-        partitions: [{ partition: "gpu" }],
-        nodes: [{ node_name: "gpu01", partition: "gpu" }],
+        partitions: [{ partition: "gpu", time_limit: "01:00:00", resource_profiles: [{
+          node_count: 1, cpus_per_node: 8, memory_mib_per_node: 64000,
+          gres: ["gpu:h200:1"], features: ["h200"],
+        }] }],
       });
+      expect(result).not.toHaveProperty("nodes");
       expect(remote.commands).toHaveLength(2);
     } finally {
       rmSync(root, { recursive: true, force: true });

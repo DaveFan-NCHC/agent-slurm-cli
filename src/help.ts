@@ -108,7 +108,7 @@ function jobHelp(command: string, description: string, options?: string, notes?:
 }
 
 const discoveryDescriptions: Record<typeof discoveryTargets[number], string> = {
-  cluster: "Inspect partition summaries and configured node capacity.",
+  cluster: "Inspect partition time limits and grouped node resource profiles.",
   modules: "Inventory available environment modules for policy planning.",
   associations: "Inspect account, partition, QOS and reservation choices.",
   runtimes: "Check configured Apptainer, srun and modulecmd executables.",
@@ -151,7 +151,9 @@ const commandHelp: Record<string, CommandHelp> = {
     subcommands: Object.fromEntries(discoveryTargets.map((target) => [target, {
       description: discoveryDescriptions[target],
       usage: `discover ${target}`,
-      notes: target === "images" || target === "virtualenvs"
+      notes: target === "cluster"
+        ? "Returns partitions with time_limit and resource_profiles grouped by CPU, memory, GRES and features.\nProfiles describe configured capacity, not current availability. No operational policy is required.\nAfter choosing a partition and configuring policy, use nodes --partition NAME for node details.\nEach remote query is capped at 1 MiB; truncated inventory fails rather than returning a partial summary."
+        : target === "images" || target === "virtualenvs"
         ? `Search roots: SLURM_DISCOVERY_${target === "images" ? "IMAGE" : "VIRTUALENV"}_ROOTS; default: SLURM_REMOTE_WORKSPACE.
 Searches cover four levels and up to 1000 candidates; inspect complete and warnings.
 Results describe the login node; no operational policy is required.`

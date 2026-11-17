@@ -58,7 +58,7 @@ Run only the inventories relevant to the user's workload:
 
 | Command | Main response fields and use |
 |---|---|
-| `discover cluster` | `partitions`, `nodes`: partition summaries and configured node capacity |
+| `discover cluster` | `partitions`: time limits and grouped configured resource profiles for partition selection and policy planning |
 | `discover modules` | `modules`: available module names for alias planning |
 | `discover associations` | `associations`, `reservations`, `warnings`: account, partition and QOS choices |
 | `discover runtimes` | `apptainer`, `srun`, `modulecmd`: configured paths, availability and executable status |
