@@ -23,7 +23,7 @@ slurm-agent submit \
 
 Defaults are one node, one task, one CPU per task, `1G`, and `01:00:00`. Resource values and the partition must remain within the configured policy. Record the returned `job_id`; use that ID, or an explicit array task ID such as `12345_7`, in later commands.
 
-Put every CLI option before `SCRIPT`. Arguments after the script path belong to the script, including values that look like CLI flags. Unknown options and duplicate non-repeatable options are rejected. Run `slurm-agent --help` for the complete syntax.
+Put every CLI option before `SCRIPT`. Arguments after the script path belong to the script, including values that look like CLI flags. Unknown options and duplicate non-repeatable options are rejected. Run `slurm-agent submit --help` for submission syntax and options; see [command help](responses-and-errors.md#command-help) for help behavior and argument boundaries.
 
 ## Add local inputs
 

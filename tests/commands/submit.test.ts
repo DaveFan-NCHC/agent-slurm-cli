@@ -6,6 +6,34 @@ import { main } from "../../src/cli.js";
 import { QueryExecutor, Sink, SubmitExecutor } from "../support/cli.js";
 
 describe("CLI submission boundary", () => {
+  it.each(["--help", "-h"])("forwards %s after SCRIPT without displaying CLI help", async (flag) => {
+    const root = mkdtempSync(join(tmpdir(), "agent-slurm-help-"));
+    try {
+      writeFileSync(join(root, "job.sh"), "#!/bin/sh\necho job\n");
+      writeFileSync(join(root, "policy.yaml"), `
+allowed_partitions: [p]
+max_nodes: 1
+max_ntasks: 1
+max_cpus_per_task: 1
+max_memory_gb: 1
+max_time_minutes: 60
+require_apptainer_for_generated_scripts: false
+`);
+      const remote = new SubmitExecutor();
+      const stdout = new Sink();
+      const code = await main(["submit", "-p", "p", "job.sh", flag], {
+        SLURM_SSH_HOST: "host", SLURM_SSH_USER: "alice", SLURM_SSH_PASSWORD: "test-password",
+        SLURM_SSH_HOST_FINGERPRINT: "SHA256:test", SLURM_REMOTE_WORKSPACE: "/work",
+        SLURM_LOCAL_JOB_WORKSPACE: root, SLURM_POLICY_PATH: join(root, "policy.yaml"),
+      }, stdout, new Sink() as never, () => remote);
+      expect(code, stdout.value).toBe(0);
+      expect(JSON.parse(stdout.value)).toMatchObject({ ok: true, job_id: "12345" });
+      expect(remote.commands.at(-1)?.args.at(-1)).toBe(flag);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("accepts sbatch-like options, a positional local script, and script arguments", async () => {
     const root = mkdtempSync(join(tmpdir(), "agent-slurm-cli-"));
     try {

@@ -2,6 +2,12 @@
 
 Operational commands write one JSON object to stdout. Parse it separately from audit records on stderr. `--help` and `--version` return plain text.
 
+## Command help
+
+Use `slurm-agent --help` for the overview, `slurm-agent COMMAND --help` for a command, or `slurm-agent COMMAND SUBCOMMAND --help` for a nested command. All commands and subcommands also accept `-h`. Successful help requests exit with code 0 and require no credentials, policy or remote connection. Unknown commands or subcommands still return an invalid-argument JSON error with exit code 2.
+
+For `submit`, place the help flag before `SCRIPT`: `slurm-agent submit --help`. Arguments after `SCRIPT`, including `--help` and `-h`, are passed to the script and can result in a real submission. A help flag after `--` is a positional argument rather than a help request. Use `--response=--help` when an authentication answer is literally `--help`.
+
 ## Read the result
 
 A successful submission may return:

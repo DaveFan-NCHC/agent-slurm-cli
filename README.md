@@ -87,11 +87,12 @@ Job scripts receive `SLURM_AGENT_INPUT_DIR` and `SLURM_AGENT_ARTIFACT_DIR` for i
 
 ## Commands
 
-Run `slurm-agent --help` for syntax and options. Operational commands return one JSON object on stdout; audit output is separate. See [responses and errors](skills/agent-slurm-cli/references/responses-and-errors.md) for result and exit-code handling.
+Run `slurm-agent --help` for an overview, `slurm-agent COMMAND --help` for command details, or `slurm-agent COMMAND SUBCOMMAND --help` for a nested command (for example, `session answer --help`). Every command supports `-h` as well. Help needs no configuration or connection. For submission help, put the flag before the script: `slurm-agent submit --help`. Operational commands return one JSON object on stdout; audit output is separate. See [responses and errors](skills/agent-slurm-cli/references/responses-and-errors.md) for result and exit-code handling.
 
 | Command | Purpose |
 |---|---|
-| `--help` / `--version` | Show help or installed version |
+| `--help` / `-h`, `COMMAND [SUBCOMMAND] --help` | Show an overview or help for a selected command |
+| `--version` / `-V` | Show installed version |
 | `session open` / `status` / `close` / `answer` | Manage a persistent connection and authentication challenges |
 | `discover cluster` / `modules` / `associations` / `runtimes` / `images` / `mpi` / `virtualenvs` | Inventory resources for initial setup and policy planning |
 | `policy` | Inspect effective policy |

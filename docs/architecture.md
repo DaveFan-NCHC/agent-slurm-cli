@@ -6,7 +6,8 @@ Slurm Agent CLI is a capability boundary for an agent that can invoke the instal
 
 | Source | Responsibility |
 |---|---|
-| `src/cli.ts` | Help, version, argument parsing, command shape checks, dispatch and JSON response |
+| `src/cli.ts` | Help/version dispatch, argument parsing, command shape checks, dispatch and JSON response |
+| `src/help.ts` | Global and per-command help text, nested command selection and formatting |
 | `src/config/loader.ts` | Trusted environment configuration and authentication selection |
 | `src/policy/` | YAML policy, resource validation, alias resolution, scripts and input paths |
 | `src/commands/` | Operation handlers, response objects and audit events |
@@ -28,7 +29,7 @@ Agent → CLI parsing → trusted configuration → policy / input validation
                                                → Slurm → compute nodes
 ```
 
-Help and version return before configuration is loaded. Operational arguments are parsed and checked for supported shapes before loading environment configuration. Session and discovery dispatch also occur before policy loading, allowing setup before a policy exists.
+Help and version return before configuration is loaded. Global help/version are handled directly; command help is selected after parsing and command-name validation, before operational shape checks. `src/help.ts` validates a supplied subcommand and formats its help. The parser recognizes `--help` and `-h` only outside positional mode; `--` and the first `submit` positional argument preserve subsequent tokens as positional arguments. Help creates neither an executor nor an audit logger. Operational arguments are parsed and checked for supported shapes before loading environment configuration. Session and discovery dispatch also occur before policy loading, allowing setup before a policy exists.
 
 Other commands load policy before execution. `policy` and `modules` return local effective configuration without a remote query. Remote commands use the shared executor interface; it selects a persistent connection when ready, or an automatic one-shot connection when permitted. See [SSH and sessions](ssh-and-sessions.md).
 

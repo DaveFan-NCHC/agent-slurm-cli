@@ -30,6 +30,7 @@ import { loadConfig } from "./config/loader.js";
 import { DiscoveryClient } from "./discovery/client.js";
 import { discoveryTargets, type DiscoveryTarget } from "./discovery/types.js";
 import { AgentError, errorCategoryForExitCode, ExitCode, invalid } from "./errors/errors.js";
+import { getCommandHelp, HELP, VERSION } from "./help.js";
 import { loadPolicy } from "./policy/loader.js";
 import { prepareInputBundle } from "./policy/input.js";
 import { prepareLocalScript } from "./policy/script.js";
@@ -45,76 +46,6 @@ import { answerSession, closeSession, inspectSession, openSession } from "./sess
 import { runSessionWorker } from "./session/worker.js";
 import type { RemoteExecutor } from "./transport/types.js";
 
-const VERSION = "0.12.1";
-const HELP = `slurm-agent ${VERSION}
-
-Usage:
-  slurm-agent session open|status|close
-  slurm-agent session answer CHALLENGE_ID --response TEXT [--response TEXT ...]
-  slurm-agent submit [options] SCRIPT [SCRIPT_ARGS...]
-  slurm-agent policy
-  slurm-agent cluster-info
-  slurm-agent discover ${discoveryTargets.join("|")}
-  slurm-agent image pull ALIAS
-  slurm-agent venv create ALIAS
-  slurm-agent modules
-  slurm-agent nodes [--partition NAME] [--state STATE] [--feature ALIAS]
-  slurm-agent list [--state STATES] [--partition NAME] [--name NAME] [--account ALIAS]
-                   [--limit N] [--sort SORT] [--array-view expanded|summary]
-  slurm-agent history [--days N | --since TIME --until TIME] [--state STATES]
-                      [--partition NAME] [--name NAME] [--account ALIAS]
-                      [--limit N] [--sort SORT] [--array-view expanded|summary]
-  slurm-agent fairshare
-  slurm-agent status JOB_ID
-  slurm-agent diagnose JOB_ID
-  slurm-agent usage JOB_ID
-  slurm-agent cancel JOB_ID
-  slurm-agent hold JOB_ID
-  slurm-agent release JOB_ID
-  slurm-agent requeue JOB_ID
-  slurm-agent update JOB_ID [--time TIME] [--dependency SPEC] [--array-concurrency N]
-  slurm-agent signal JOB_ID --signal NAME [--scope steps|batch|full]
-  slurm-agent logs JOB_ID [--stream stdout|stderr] [--tail LINES]
-  slurm-agent artifact JOB_ID --path RELATIVE_PATH [--force]
-  slurm-agent artifacts JOB_ID [--download [--prefix RELATIVE_DIRECTORY] [--force]]
-  slurm-agent wait JOB_ID [--timeout SECONDS] [--poll-interval SECONDS]
-
-Submit options:
-  -p, --partition NAME  required; policy allowlist
-  -N, --nodes N         default: 1
-  -n, --ntasks N        default: 1
-  --ntasks-per-node N   policy-bounded MPI ranks per node
-  -c, --cpus-per-task N default: 1
-  --mem SIZE            default: 1G
-  --mem-per-cpu SIZE    mutually exclusive with --mem
-  --gpus N              policy-bounded total GPU count
-  --gpus-per-node N     policy-bounded GPU count per node
-  --gpus-per-task N     policy-bounded GPU count per task
-  --gres ALIAS          policy-defined GRES request
-  -A, --account ALIAS   policy-defined Slurm account
-  -q, --qos ALIAS       policy-defined quality of service
-  -C, --constraint ALIAS policy-defined node constraint
-  -w, --nodelist ALIAS  policy-defined node list
-  -x, --exclude ALIAS   policy-defined excluded node list
-  --reservation ALIAS   policy-defined reservation
-  --exclusive           request policy-approved exclusive nodes
-  --array SPEC          array indexes/ranges with optional % concurrency
-  --dependency SPEC     policy-approved Slurm job dependencies
-  -t, --time HH:MM:SS   default: 01:00:00
-  -J, --job-name NAME
-  --apptainer-image ALIAS
-  --venv ALIAS
-  --module ALIAS         repeatable policy-defined environment module
-  --input PATH          repeatable workspace-relative staged input
-  --input-dir PATH      repeatable workspace-relative input directory
-  --artifact-input REF  repeatable JOB_ID:SOURCE_PATH[:DESTINATION_PATH]
-  --launcher single|srun
-  --mpi MODE            policy-approved srun MPI mode
-  --distribution block|cyclic
-
-Output is JSON by default. Configuration is read from SLURM_* environment variables.
-Generic SSH or remote command execution is intentionally unavailable.`;
-
 type Writer = Pick<NodeJS.WritableStream, "write">;
 type ExecutorFactory = (config: ReturnType<typeof loadConfig>["ssh"]) => RemoteExecutor;
 
@@ -123,6 +54,7 @@ interface Parsed {
   positionals: string[];
   options: Map<string, string>;
   repeatedOptions: Map<string, string[]>;
+  help: boolean;
 }
 
 function parseArgs(argv: string[]): Parsed {
@@ -132,6 +64,7 @@ function parseArgs(argv: string[]): Parsed {
   const options = new Map<string, string>();
   const repeatedOptions = new Map<string, string[]>();
   let positionalMode = false;
+  let help = false;
   const shortOptions: Record<string, string> = {
     "-p": "partition", "-N": "nodes", "-n": "ntasks", "-c": "cpus-per-task", "-t": "time", "-J": "job-name",
     "-A": "account", "-q": "qos", "-C": "constraint", "-w": "nodelist", "-x": "exclude",
@@ -140,6 +73,7 @@ function parseArgs(argv: string[]): Parsed {
     const token = argv[index]!;
     if (positionalMode) { positionals.push(token); continue; }
     if (token === "--") { positionalMode = true; continue; }
+    if (token === "--help" || token === "-h") { help = true; continue; }
     if (token === "--exclusive" || token === "--download" || token === "--force") {
       const key = token.slice(2);
       if (options.has(key)) throw invalid(`Option --${key} may only be specified once.`);
@@ -171,7 +105,7 @@ function parseArgs(argv: string[]): Parsed {
     if (options.has(key)) throw invalid(`Option --${key} may only be specified once.`);
     options.set(key, value);
   }
-  return { command, positionals, options, repeatedOptions };
+  return { command, positionals, options, repeatedOptions, help };
 }
 
 const submitOptions = [
@@ -463,6 +397,10 @@ export async function main(
       : parsed.command;
     if (!["session", "submit", "policy", "discover", "image", "venv", "cluster-info", "modules", "nodes", "list", "history", "fairshare", "status", "diagnose", "usage", "cancel", "hold", "release", "requeue", "update", "signal", "logs", "artifact", "artifacts", "wait"].includes(parsed.command)) {
       throw invalid(`Unknown command: ${parsed.command}.`);
+    }
+    if (parsed.help) {
+      stdout.write(`${getCommandHelp(parsed.command, parsed.positionals)}\n`);
+      return ExitCode.Success;
     }
     prevalidateShape(parsed);
     const config = loadConfig(env);
