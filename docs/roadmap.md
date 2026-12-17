@@ -1,6 +1,6 @@
 # Goals and Roadmap
 
-Documentation baseline: package and CLI version `0.12.1`, reviewed on 2026-11-09. This page consolidates the project goals and roadmap previously kept in the root `GOAL.md`; current mechanisms are documented in the other [implementation pages](README.md).
+Documentation baseline: package and CLI version `0.12.2`, reviewed on 2026-11-09. This page consolidates the project goals and roadmap previously kept in the root `GOAL.md`; current mechanisms are documented in the other [implementation pages](README.md).
 
 ## Project goals
 

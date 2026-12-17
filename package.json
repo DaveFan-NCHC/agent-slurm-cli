@@ -1,6 +1,6 @@
 {
   "name": "@ckghost-8569/slurm-agent",
-  "version": "0.12.1",
+  "version": "0.12.2",
   "description": "A constrained Slurm lifecycle CLI over verified SSH",
   "type": "module",
   "bin": {

@@ -33,7 +33,7 @@ const SUBMIT_OPTIONS = `  -p, --partition NAME  required; policy allowlist
   --mpi MODE            approved MPI mode; requires --launcher srun
   --distribution block|cyclic requires --launcher srun`;
 
-export const VERSION = "0.12.1";
+export const VERSION = "0.12.2";
 export const HELP = `slurm-agent ${VERSION}
 
 Usage:

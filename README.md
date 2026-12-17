@@ -12,7 +12,7 @@
 Requires Node.js 20 or newer.
 
 ```bash
-npm install -g @ckghost-8569/slurm-agent@0.12.1
+npm install -g @ckghost-8569/slurm-agent@latest
 slurm-agent --version
 slurm-agent --help
 ```
