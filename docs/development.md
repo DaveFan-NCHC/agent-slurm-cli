@@ -14,7 +14,9 @@ npm run test:integration
 npm run build
 ```
 
-`build` cleans `dist/`, compiles TypeScript and makes the CLI executable. `prepack` runs the build before npm packaging. `package.json` declares the public package files: compiled output, examples, skill, implementation documents, README and license.
+`build` cleans `dist/`, compiles TypeScript and makes the CLI executable. `prepack` runs the build before npm packaging. The `files` list in `package.json` includes JavaScript, source maps and type declarations from `dist/` and names each distributed example, skill file and document individually.
+
+When adding or renaming a public guide or template, update `files` and check the package contents with `npm pack --dry-run`. Keep credentials and site-specific settings outside the listed files. Git ignore rules alone do not prevent npm from packaging a file.
 
 For a documentation change, check relative links, command/variable coverage, skill frontmatter and package contents. Application tests are needed when behavior changes; avoid tests that merely assert documentation wording.
 

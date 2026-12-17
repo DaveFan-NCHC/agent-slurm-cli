@@ -2,10 +2,30 @@ node_modules/
 dist/
 coverage/
 *.log
-.env
+*.tgz
 .npm/
 package/
 public/
+
+# Local configuration and environment files
+.env
+.env.*
+*.env
+*.env.*
+!.env.example
+!*.env.example
+slurm-agent-policy.yaml
+slurm-agent-policy.yml
+
+# SSH keys and local host records
+*.pem
+*.key
+id_rsa
+id_ecdsa
+id_ed25519
+known_hosts
+known_hosts.old
+
 .archify/**/*.json
 !.archify/**/candidate.json
 .archify/**/review-*/
