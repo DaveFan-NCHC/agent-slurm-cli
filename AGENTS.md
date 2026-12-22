@@ -37,6 +37,6 @@ These guidelines apply when adding, editing or reorganizing documentation in thi
 - When public commands or environment variables change, update the README lists and relevant references. Update the corresponding docs when implementation changes.
 - Check commands and options against `src/cli.ts`, environment variables against `src/config/loader.ts`, and policy fields and defaults against `src/policy/`. Check version, test and CI descriptions against their actual configuration files.
 - Keep scenario guides and configuration templates in `examples/`, consistent with the operation guides.
-- When moving or deleting documents, update relative links, indexes and diagram source references. For `.archify/` references, update both candidate data and embedded HTML evidence.
+- When moving or deleting documents, update relative links and indexes.
 - When the README links to documents that need to ship with the package, ensure the `package.json` file list includes them.
 - Check links, command and variable lists, examples and package contents as appropriate to the change. Validate skill format when changing the skill. Documentation-only changes do not require new tests that merely match wording.

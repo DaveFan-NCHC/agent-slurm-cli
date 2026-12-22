@@ -36,7 +36,6 @@
   ],
   "scripts": {
     "build": "node scripts/clean.mjs && tsc -p tsconfig.json && node scripts/make-executable.mjs",
-    "build:pages": "node scripts/build-archify-pages.mjs",
     "lint": "eslint . --max-warnings=0",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

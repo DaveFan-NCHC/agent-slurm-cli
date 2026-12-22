@@ -47,25 +47,6 @@ Reports are generated in `coverage/`; `coverage/index.html` provides the local H
 
 The package job builds, checks the executable and version, and produces an npm tarball. `dist/`, package tarballs and test coverage artifacts are retained for seven days. The coverage job publishes the Cobertura report.
 
-Pages deployment runs after packaging on the default branch.
-
-## Diagram Pages
-
-`scripts/build-archify-pages.mjs` reads `.archify/**/candidate.json`, verifies each declared HTML output remains under `.archify/`, and publishes an index and rendered diagrams under `public/`.
-
-Repository URL and revision placeholders are replaced at build time. GitLab supplies `CI_PROJECT_URL` and `CI_COMMIT_SHA`. The script also accepts GitHub's `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL` and `GITHUB_SHA`; a GitHub workflow is not included in this checkout.
-
-For a local build:
-
-```bash
-ARCHIFY_REPOSITORY_URL=https://github.com/OWNER/REPOSITORY \
-ARCHIFY_REPOSITORY_PROVIDER=github \
-ARCHIFY_REPOSITORY_REVISION=$(git rev-parse HEAD) \
-npm run build:pages
-```
-
-The script replaces generated `public/` on each run. When moving a document cited by a diagram, update both its candidate source references and embedded HTML evidence so published source links remain accurate.
-
 ## Change workflow
 
 Define public CLI/JSON behavior and policy limits first. Preserve typed remote calls, ownership, containment and byte/time bounds. Add tests for the affected meaningful behavior, update operation references for user-visible changes, and update the relevant implementation document for mechanism changes.

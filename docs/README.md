@@ -9,7 +9,7 @@ These documents explain how Slurm Agent CLI is built. Command procedures, accept
 | [SSH and sessions](ssh-and-sessions.md) | Host verification, authentication, session worker and transport |
 | [Submission and runtimes](submission-and-runtimes.md) | Input staging, batch runner, task launchers and runtime preparation |
 | [Queries and artifacts](queries-and-artifacts.md) | Slurm data sources, parsing, ownership, logs and artifact transfer |
-| [Development](development.md) | Build, tests, coverage, packaging, CI and Pages |
+| [Development](development.md) | Build, tests, coverage, packaging and CI |
 | [Goals and roadmap](roadmap.md) | Project goals, implemented milestone, deployment validation and future work |
 
 Source paths in these documents refer to a repository checkout. The npm package includes the compiled CLI, operation guides, examples and these documents.
